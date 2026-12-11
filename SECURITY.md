@@ -19,7 +19,7 @@ tested in `tests/test_security.py`, `tests/test_http.py`, `tests/test_safety.py`
 | **Hostile ESPN text** | Team names, owner names, headlines and outlooks are written by third parties. All tool output passes through `SafeOutputMiddleware`, which removes control/zero-width/bidi/Unicode-tag characters and caps string and response length. Keys are cleaned as well as values. Links in news are only passed through if they are plain https URLs on `espn.com`/`espncdn.com` (no backslashes, spaces, userinfo or non-default ports, which browsers could reinterpret to open a different site). ESPN text shown in cards is neutralized so `{{ … }}` renders as text instead of being evaluated as a card template. |
 | **Bounded resource use** | 15 s timeout, up to 2 retries with backoff on 429/502/503/504, 12 MiB response cap (streamed), token-bucket rate limit (5 req/s, burst 10), short TTL cache for public data, validated `limit` maxima. |
 
-| **Supply chain** | Dependencies are locked (`uv.lock`); CI runs `pip-audit` on the shipped dependencies on every push and weekly, and Dependabot proposes updates. Workflows don't leave the GitHub token in the checkout. |
+| **Supply chain** | Dependencies are locked (`uv.lock`); CI runs `pip-audit` on the shipped dependencies on every push and weekly. Workflows don't leave the GitHub token in the checkout. |
 
 ## What it cannot guarantee
 
