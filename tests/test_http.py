@@ -79,3 +79,38 @@ def test_rate_limiter_refuses_instead_of_waiting_forever():
     limiter.acquire()
     with pytest.raises(http.HttpError, match="Too many"):
         limiter.acquire()
+
+
+@respx.mock
+def test_transient_errors_are_retried_then_succeed(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(http, "_sleep", sleeps.append)
+    route = respx.get(PUBLIC).mock(
+        side_effect=[httpx.Response(429, headers={"retry-after": "2"}), httpx.Response(503), httpx.Response(200, json={"ok": 1})]
+    )
+    assert http.get_json(PUBLIC) == {"ok": 1}
+    assert route.call_count == 3 and sleeps[0] == 2.0
+
+
+@respx.mock
+def test_retries_are_bounded_and_final_status_is_reported():
+    route = respx.get(PUBLIC).mock(return_value=httpx.Response(503, text="down"))
+    with pytest.raises(http.HttpStatusError) as exc:
+        http.get_json(PUBLIC)
+    assert exc.value.status == 503 and route.call_count == http.MAX_RETRIES + 1
+
+
+@respx.mock
+def test_client_errors_are_not_retried():
+    route = respx.get(PUBLIC).mock(return_value=httpx.Response(404, text="nope"))
+    with pytest.raises(http.HttpStatusError):
+        http.get_json(PUBLIC)
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_connection_errors_retry_then_fail_cleanly():
+    route = respx.get(PUBLIC).mock(side_effect=httpx.ConnectError("boom"))
+    with pytest.raises(http.HttpError, match="Could not reach ESPN: ConnectError"):
+        http.get_json(PUBLIC)
+    assert route.call_count == http.MAX_RETRIES + 1

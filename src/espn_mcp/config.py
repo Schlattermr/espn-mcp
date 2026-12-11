@@ -81,3 +81,17 @@ def load_settings(load_dotenv_file: bool = True) -> Settings:
         season=_int("ESPN_SEASON", season_raw) if season_raw else dt.date.today().year,
         team_id=_int("ESPN_TEAM_ID", team_raw) if team_raw else None,
     )
+
+
+def candidate_settings(espn_s2: str, swid: str, league_id: int) -> Settings:
+    """Settings for credentials the user just typed (not yet saved); season/team come from saved config or env."""
+    saved = settings_store.load()
+    season_raw, team_raw = _value("ESPN_SEASON", saved), _value("ESPN_TEAM_ID", saved)
+    safety.register_secrets(espn_s2, swid)
+    return Settings(
+        espn_s2=espn_s2,
+        swid=swid,
+        league_id=league_id,
+        season=_int("ESPN_SEASON", season_raw) if season_raw else dt.date.today().year,
+        team_id=_int("ESPN_TEAM_ID", team_raw) if team_raw else None,
+    )

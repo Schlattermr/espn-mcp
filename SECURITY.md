@@ -13,10 +13,10 @@ tested in `tests/test_security.py`, `tests/test_http.py`, `tests/test_safety.py`
 | **No SSRF / path injection** | No tool takes a URL or host. `league` is looked up in a fixed catalog; team/event ids, dates, seasons, groups and limits are validated by regex/range *before* they are placed in a URL, and path parts are percent-encoded. |
 | **Credentials stay on the fantasy host** | Cookies are attached only for `lm-api-reads.fantasy.espn.com`; sending them to a public host raises an error. Redirects are never followed, so a redirect can't carry them elsewhere. Authenticated responses are never cached. |
 | **Credentials never pass through the model** | The setup card calls `fantasy_save_settings` directly; that tool is `visibility: ["app"]` (hidden from the model) and the server instructions forbid asking for or repeating cookies in chat. |
-| **Credentials at rest** | Saved config is a per-user file with `0600` permissions (Windows: per-user `%LOCALAPPDATA%` ACL), or the Claude Desktop keychain via the extension settings, or `.env`. `Settings` hides cookies from `repr`. |
+| **Credentials at rest** | Credentials are verified against ESPN *before* anything is written to disk. Saved config is a per-user file with `0600` permissions (Windows: per-user `%LOCALAPPDATA%` ACL), or the Claude Desktop keychain via the extension settings, or `.env`. `Settings` hides cookies from `repr`. |
 | **Secrets scrubbed from output** | Known cookie values and `espn_s2=` / `SWID=` / `Cookie:` fragments are redacted from every error before it reaches the model. |
 | **Hostile ESPN text** | Team names, owner names, headlines and outlooks are written by third parties. All tool output passes through `SafeOutputMiddleware`, which removes control/zero-width/bidi/Unicode-tag characters and caps string and response length. Links in news are only passed through if they are https on `espn.com`/`espncdn.com`. |
-| **Bounded resource use** | 15 s timeout, 12 MiB response cap (streamed), token-bucket rate limit (5 req/s, burst 10), short TTL cache for public data, validated `limit`/date-range maxima. |
+| **Bounded resource use** | 15 s timeout, up to 2 retries with backoff on 429/502/503/504, 12 MiB response cap (streamed), token-bucket rate limit (5 req/s, burst 10), short TTL cache for public data, validated `limit`/date-range maxima. |
 
 ## What it cannot guarantee
 

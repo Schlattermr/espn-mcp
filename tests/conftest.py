@@ -107,3 +107,10 @@ def _fresh_http_and_secrets():
     yield
     http.reset_for_tests()
     safety.clear_secrets_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sleep(monkeypatch):
+    from espn_mcp import http
+
+    monkeypatch.setattr(http, "_sleep", lambda _s: None)

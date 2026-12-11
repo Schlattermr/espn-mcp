@@ -31,6 +31,12 @@ TIMEOUT_SECONDS = 15.0
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 USER_AGENT = "espn-mcp (read-only MCP server)"
 
+# Transient failures worth retrying (GET is idempotent). Total attempts = 1 + MAX_RETRIES.
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+MAX_RETRIES = 2
+MAX_BACKOFF_SECONDS = 5.0
+_sleep = time.sleep  # patched in tests
+
 
 class HttpError(Exception):
     """Transport-level failure (blocked request, too large, unreachable)."""
@@ -148,17 +154,31 @@ def get_json(
     if cookies:
         req_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
 
-    _limiter.acquire()
-    try:
-        with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SECONDS) as client:
-            with client.stream("GET", url, params=params, headers=req_headers) as response:
-                if 300 <= response.status_code < 400:
-                    raise HttpStatusError(response.status_code, "")
-                body = _read_capped(response)
-                if response.status_code >= 400:
-                    raise HttpStatusError(response.status_code, body.decode("utf-8", "replace")[:200])
-    except httpx.RequestError as e:
-        raise HttpError(f"Could not reach ESPN: {type(e).__name__}") from e
+    body = b""
+    for attempt in range(MAX_RETRIES + 1):
+        _limiter.acquire()
+        try:
+            with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SECONDS) as client:
+                with client.stream("GET", url, params=params, headers=req_headers) as response:
+                    if 300 <= response.status_code < 400:
+                        raise HttpStatusError(response.status_code, "")
+                    body = _read_capped(response)
+                    status = response.status_code
+                    retry_after = response.headers.get("retry-after", "")
+        except httpx.TransportError as e:
+            if attempt < MAX_RETRIES:
+                _sleep(min(MAX_BACKOFF_SECONDS, 0.5 * 2**attempt))
+                continue
+            raise HttpError(f"Could not reach ESPN: {type(e).__name__}") from e
+        except httpx.RequestError as e:
+            raise HttpError(f"Could not reach ESPN: {type(e).__name__}") from e
+        if status in RETRY_STATUSES and attempt < MAX_RETRIES:
+            delay = float(retry_after) if retry_after.replace(".", "", 1).isdigit() else 0.5 * 2**attempt
+            _sleep(min(MAX_BACKOFF_SECONDS, delay))
+            continue
+        if status >= 400:
+            raise HttpStatusError(status, body.decode("utf-8", "replace")[:200])
+        break
 
     try:
         data = json.loads(body)

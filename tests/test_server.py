@@ -569,7 +569,7 @@ async def test_save_settings_writes_file_and_verifies(league_json, isolated_conf
 
 
 @respx.mock
-async def test_save_settings_reports_bad_cookies_but_keeps_values(isolated_config_path, monkeypatch, no_client):
+async def test_save_settings_reports_bad_cookies_and_saves_nothing(isolated_config_path, monkeypatch, no_client):
     monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(401))
@@ -579,7 +579,7 @@ async def test_save_settings_reports_bad_cookies_but_keeps_values(isolated_confi
         )
     assert result.data["ok"] is False
     assert "cookies" in result.data["error"]
-    assert isolated_config_path.exists()
+    assert not isolated_config_path.exists()
 
 
 async def test_save_settings_rejects_swid_without_braces(isolated_config_path):
@@ -686,3 +686,23 @@ async def test_get_transactions_skips_index_fetch_when_no_items(client):
         server.set_players_index_for_tests(None)
     assert result.data == {"week": 1, "transactions": []}
     assert not index_route.called
+
+
+def test_player_and_schedule_caches_expire(monkeypatch):
+    calls = []
+
+    class Fake:
+        def get_players_index(self):
+            calls.append(1)
+            return [{"id": 1}]
+
+    server.set_players_index_for_tests(None)
+    fake = Fake()
+    server._get_players_index(fake)
+    server._get_players_index(fake)
+    assert len(calls) == 1
+    real = server.time.monotonic
+    monkeypatch.setattr(server.time, "monotonic", lambda: real() + server.CACHE_TTL_SECONDS + 1)
+    server._get_players_index(fake)
+    assert len(calls) == 2
+    server.set_players_index_for_tests(None)

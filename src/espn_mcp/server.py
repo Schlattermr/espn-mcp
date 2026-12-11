@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from fastmcp import FastMCP
@@ -15,7 +16,7 @@ from mcp.types import ToolAnnotations
 from espn_mcp import settings_store
 from espn_mcp.middleware import SafeOutputMiddleware
 from espn_mcp.cards import player_card, setup_card
-from espn_mcp.config import ConfigError, load_settings
+from espn_mcp.config import ConfigError, candidate_settings, load_settings
 from espn_mcp.espn import EspnClient, EspnError
 from espn_mcp.filters import (
     FilterError,
@@ -122,40 +123,42 @@ def _reset_client() -> None:
     _client = None
 
 
-_players_index: list[dict[str, Any]] | None = None
+# Process-wide caches expire so a long-running server doesn't serve stale data (e.g. NFL
+# kickoff times flexed mid-season, newly signed players).
+CACHE_TTL_SECONDS = 3600.0
+
+_players_index: tuple[float, list[dict[str, Any]]] | None = None
+_pro_schedules: tuple[float, dict[str, Any]] | None = None
+
+
+def _fresh(entry: tuple[float, Any] | None) -> bool:
+    return entry is not None and time.monotonic() - entry[0] < CACHE_TTL_SECONDS
 
 
 def _get_players_index(client: EspnClient) -> list[dict[str, Any]]:
-    """ESPN's active-player index, fetched once per process (used for name lookup)."""
+    """ESPN's active-player index (used for name lookup), refreshed hourly."""
     global _players_index
-    if _players_index is None:
-        _players_index = client.get_players_index()
-    return _players_index
+    if not _fresh(_players_index):
+        _players_index = (time.monotonic(), client.get_players_index())
+    return _players_index[1]  # type: ignore[index]
 
 
 def set_players_index_for_tests(index: list[dict[str, Any]] | None) -> None:
     global _players_index
-    _players_index = index
-
-
-_pro_schedules: dict[str, Any] | None = None
+    _players_index = None if index is None else (time.monotonic(), index)
 
 
 def _get_pro_schedules(client: EspnClient) -> dict[str, Any]:
-    """ESPN's NFL schedule/bye table, fetched once per process.
-
-    Kickoff times can be flexed by the NFL mid-season; a long-lived process
-    will keep the times it first saw. Restart the server to refresh.
-    """
+    """ESPN's NFL schedule/bye table, refreshed hourly."""
     global _pro_schedules
-    if _pro_schedules is None:
-        _pro_schedules = client.get_pro_schedules()
-    return _pro_schedules
+    if not _fresh(_pro_schedules):
+        _pro_schedules = (time.monotonic(), client.get_pro_schedules())
+    return _pro_schedules[1]  # type: ignore[index]
 
 
 def set_pro_schedules_for_tests(schedules: dict[str, Any] | None) -> None:
     global _pro_schedules
-    _pro_schedules = schedules
+    _pro_schedules = None if schedules is None else (time.monotonic(), schedules)
 
 
 # --- tools -------------------------------------------------------------------
@@ -216,9 +219,8 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
 
     Called only by the setup card's Save & test button (hidden from the model). Returns
     {"ok": true, "league_name", "team_name", "season"} on success, or {"ok": false,
-    "error": "..."}. Values are written to a per-user, owner-only config file before the
-    ESPN check, so on an `ok: false` cookie error they are already saved; on a validation
-    error nothing is written.
+    "error": "..."}. Values are written to a per-user, owner-only config file only after the
+    ESPN check passes: on any `ok: false` result nothing is written.
     """
     espn_s2, swid, league_id = espn_s2.strip(), swid.strip(), str(league_id).strip()
     if not espn_s2:
@@ -227,12 +229,13 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
         return {"ok": False, "error": "SWID must include the curly braces, e.g. {1234ABCD-...}."}
     if not league_id.isdecimal():
         return {"ok": False, "error": f"League ID must be a number, got {league_id!r}."}
-    settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
-    _reset_client()
+    # Verify against ESPN first; only a working credential set is written to disk.
     try:
-        who = _lookup_whoami(_get_client())
+        who = _lookup_whoami(EspnClient(candidate_settings(espn_s2, swid, int(league_id))))
     except (EspnError, ConfigError) as e:
         return {"ok": False, "error": str(e)}
+    settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
+    _reset_client()
     return {
         "ok": True,
         "league_name": who["league_name"],
