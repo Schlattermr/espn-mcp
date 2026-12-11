@@ -20,8 +20,6 @@ SITE_V2 = "https://site.api.espn.com/apis/v2/sports"
 TTL_LIVE = 20.0
 TTL_SLOW = 300.0
 
-MAX_RANGE_DAYS = 120
-
 
 class PublicError(Exception):
     """Bad input or an ESPN failure, with a message safe to show the user."""
@@ -29,26 +27,24 @@ class PublicError(Exception):
 
 _TEAM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 _EVENT_RE = re.compile(r"^\d{1,20}$")
-_DATE_RE = re.compile(r"^(\d{8})(?:-(\d{8}))?$")
 
 
 def validate_date(value: str | None) -> str | None:
-    """``YYYYMMDD`` or ``YYYYMMDD-YYYYMMDD`` (also accepts ``YYYY-MM-DD``); returns ESPN's form."""
+    """A single day as ``YYYYMMDD`` (``YYYY-MM-DD`` also accepted); returns ESPN's form.
+
+    ESPN's public scoreboard rejects date ranges (verified live), so only one day is allowed.
+    """
     if value is None or not str(value).strip():
         return None
-    raw = str(value).strip().replace("-", "") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(value).strip()) else str(value).strip()
-    m = _DATE_RE.match(raw)
-    if not m:
-        raise PublicError("date must be YYYYMMDD, YYYY-MM-DD, or a range YYYYMMDD-YYYYMMDD.")
+    raw = str(value).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        raw = raw.replace("-", "")
+    if not re.fullmatch(r"\d{8}", raw):
+        raise PublicError("date must be a single day: YYYYMMDD or YYYY-MM-DD.")
     try:
-        start = dt.datetime.strptime(m.group(1), "%Y%m%d").date()
-        end = dt.datetime.strptime(m.group(2), "%Y%m%d").date() if m.group(2) else start
+        dt.datetime.strptime(raw, "%Y%m%d")
     except ValueError as e:
         raise PublicError("date is not a real calendar date.") from e
-    if end < start:
-        raise PublicError("date range ends before it starts.")
-    if (end - start).days > MAX_RANGE_DAYS:
-        raise PublicError(f"date range is limited to {MAX_RANGE_DAYS} days.")
     return raw
 
 
@@ -113,6 +109,13 @@ def scoreboard(league: League, *, date: str | None, group: int | None, limit: in
     if group is not None:
         params.append(("groups", str(group)))
     return _fetch(f"{_base(league)}/scoreboard", params, TTL_LIVE)
+
+
+def tournament_scoreboard(league: League, *, year: int, group: int) -> dict[str, Any]:
+    """Every game of a season's group (e.g. the whole NCAA tournament) in one call: ``dates=<year>``."""
+    return _fetch(
+        f"{_base(league)}/scoreboard", [("dates", str(year)), ("groups", str(group)), ("limit", "400")], TTL_LIVE
+    )
 
 
 def teams(league: League, *, limit: int) -> dict[str, Any]:

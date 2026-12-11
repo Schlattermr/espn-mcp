@@ -40,11 +40,11 @@ def register(mcp: FastMCP) -> None:
     def scoreboard(
         league: str, date: str | None = None, group: int | None = None, limit: int = 25
     ) -> dict[str, Any]:
-        """Games and scores for a league on a day or date range.
+        """Games and scores for a league on a day.
 
         league -- a key from espn_list_leagues (e.g. nfl, nba, mens-college-basketball).
-        date -- YYYYMMDD, YYYY-MM-DD, or a range YYYYMMDD-YYYYMMDD (max 120 days); omit for
-        ESPN's current scoreboard. group -- optional ESPN group id (college: 50 = all
+        date -- one day, YYYYMMDD or YYYY-MM-DD (ESPN rejects ranges); omit for ESPN's
+        current scoreboard. group -- optional ESPN group id (college: 50 = all
         Division I men's basketball, 100 = NCAA tournament). limit -- 1 to 300.
 
         Each game: event_id (pass to espn_game), name, date (UTC), status {state: pre/in/post,
@@ -155,7 +155,7 @@ def register(mcp: FastMCP) -> None:
         gender -- "men" or "women". season -- the year the tournament is played (default: the
         current calendar year). Each game has seeds (when ESPN provides them), scores, winner,
         status (pre/in/post), region, venue, broadcasts. Rounds are ordered by first tipoff.
-        Games not yet scheduled by ESPN (later rounds before earlier ones finish) won't appear.
+        Games ESPN hasn't scheduled yet (later rounds, before earlier ones finish) won't appear.
         """
 
         def run() -> dict[str, Any]:
@@ -164,9 +164,7 @@ def register(mcp: FastMCP) -> None:
                 raise public.PublicError('gender must be "men" or "women".')
             year = public.validate_season(season) or dt.date.today().year
             lg = _league("mens-college-basketball" if g == "men" else "womens-college-basketball")
-            data = public.scoreboard(
-                lg, date=f"{year}0301-{year}0415", group=NCAA_TOURNAMENT_GROUP, limit=300
-            )
+            data = public.tournament_scoreboard(lg, year=year, group=NCAA_TOURNAMENT_GROUP)
             return shapes.shape_tournament(data, g, year)
 
         return _guard(run)

@@ -120,8 +120,8 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 `ncaam`, `ncaaw`, `cfb`, `epl` work too).
 
 - `espn_list_leagues` — supported leagues.
-- `espn_scoreboard` — games and scores for a day or date range (`YYYYMMDD` or
-  `YYYYMMDD-YYYYMMDD`), optional ESPN group (e.g. 100 = NCAA tournament).
+- `espn_scoreboard` — games and scores for a day (`YYYYMMDD`; ESPN rejects ranges), optional
+  ESPN group (e.g. 100 = NCAA tournament).
 - `espn_game` — one game: score, team stats, statistical leaders, scoring plays.
 - `espn_standings` — standings by conference/division.
 - `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results.

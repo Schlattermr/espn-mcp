@@ -39,7 +39,7 @@ async def test_ncaa_tournament_groups_by_round_and_orders_by_date():
     async with Client(server.mcp) as c:
         res = await c.call_tool("espn_ncaa_tournament", {"gender": "men", "season": 2026})
     params = route.calls.last.request.url.params
-    assert params["groups"] == "100" and params["dates"] == "20260301-20260415"
+    assert params["groups"] == "100" and params["dates"] == "2026" and params["limit"] == "400"
     assert [r["round"] for r in res.data["rounds"]] == ["1st Round", "Sweet 16"]
     first = res.data["rounds"][0]["games"][0]
     assert first["region"] == "East Region" and first["teams"][0]["seed"] == 1
@@ -59,7 +59,7 @@ async def test_womens_tournament_uses_womens_league():
     [
         ("espn_scoreboard", {"league": "../../etc/passwd"}, "Unknown league"),
         ("espn_scoreboard", {"league": "nfl", "date": "2026-13-45"}, "real calendar date"),
-        ("espn_scoreboard", {"league": "nfl", "date": "20260101-20271231"}, "limited to"),
+        ("espn_scoreboard", {"league": "nfl", "date": "20260101-20260107"}, "single day"),
         ("espn_scoreboard", {"league": "nfl", "limit": 5000}, "limit must be"),
         ("espn_scoreboard", {"league": "nfl", "group": 0}, "group"),
         ("espn_team", {"league": "nfl", "team": "../../admin"}, "team must be"),
@@ -123,6 +123,29 @@ def test_every_catalog_league_resolves_and_aliases_work():
     assert catalog.resolve_league("nba ").key == "nba"
 
 
-def test_validate_date_accepts_ranges():
-    assert public.validate_date("20260301-20260415") == "20260301-20260415"
+def test_validate_date_is_single_day_only():
+    assert public.validate_date("2026-03-19") == "20260319"
     assert public.validate_date(None) is None
+    with pytest.raises(public.PublicError):
+        public.validate_date("20260301-20260415")
+
+
+def test_summary_fills_name_venue_and_headline_from_live_shape():
+    from espn_mcp import public_shapes
+
+    comp = {"date": "2026-03-19T19:00Z", "competitors": [
+        {"homeAway": "home", "team": {"id": "150", "displayName": "Duke Blue Devils"}, "score": "71"},
+        {"homeAway": "away", "team": {"id": "2561", "displayName": "Siena Saints"}, "score": "65"}],
+        "status": {"type": {"state": "post", "completed": True}}}
+    data = {"header": {"id": "1", "gameNote": "East Region - 1st Round", "competitions": [comp]},
+            "gameInfo": {"venue": {"fullName": "Arena", "address": {"city": "Greenville", "state": "SC"}}}}
+    g = public_shapes.shape_summary(data, "x")["game"]
+    assert g["name"] == "Siena Saints at Duke Blue Devils"
+    assert (g["venue"], g["location"], g["headline"]) == ("Arena", "Greenville, SC", "East Region - 1st Round")
+
+
+def test_rankings_names_use_location_and_mascot():
+    from espn_mcp import public_shapes
+
+    data = {"rankings": [{"name": "AP", "ranks": [{"current": 4, "team": {"id": "127", "location": "Michigan State", "name": "Spartans", "nickname": "Michigan St"}}]}]}
+    assert public_shapes.shape_rankings(data, "x")["polls"][0]["ranks"][0]["team"] == "Michigan State Spartans"

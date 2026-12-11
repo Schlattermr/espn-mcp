@@ -257,6 +257,13 @@ def shape_summary(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     game = shape_event({"id": header.get("id"), "competitions": header.get("competitions"), "name": None})
     comp = _d(_l(header.get("competitions"))[0]) if _l(header.get("competitions")) else {}
     game["date"] = comp.get("date")
+    names = [c["name"] for c in game["teams"] if c.get("name")]
+    game["name"] = " at ".join(reversed(names)) if len(names) == 2 else None  # "away at home"
+    game["headline"] = header.get("gameNote") or game["headline"]
+    venue = _d(_d(data.get("gameInfo")).get("venue"))
+    game["venue"] = venue.get("fullName")
+    addr = _d(venue.get("address"))
+    game["location"] = ", ".join(x for x in (addr.get("city"), addr.get("state")) if x) or None
     team_stats = []
     for t in _l(_d(data.get("boxscore")).get("teams")):
         t = _d(t)
@@ -326,9 +333,9 @@ def shape_news(data: dict[str, Any], league_key: str) -> dict[str, Any]:
 
 
 def _ranked_team_name(t: dict[str, Any]) -> str | None:
-    if t.get("location") and t.get("nickname"):
-        return f"{t['location']} {t['nickname']}"
-    return t.get("name") or t.get("displayName")
+    if t.get("location") and t.get("name"):
+        return f"{t['location']} {t['name']}"
+    return t.get("displayName") or t.get("name")
 
 
 def shape_rankings(data: dict[str, Any], league_key: str) -> dict[str, Any]:

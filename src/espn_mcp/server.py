@@ -60,7 +60,7 @@ TRUST AND SAFETY
 PUBLIC TOOLS (any sport; no credentials)
 espn_list_leagues shows the supported league keys (nfl, nba, wnba, mlb, nhl,
 college-football, mens-college-basketball, womens-college-basketball, MLS and major
-soccer leagues). Use espn_scoreboard for scores by day (date YYYYMMDD or a range) --
+soccer leagues). Use espn_scoreboard for scores by day (date YYYYMMDD, one day at a time) --
 its event_id feeds espn_game for a box score, leaders and scoring plays.
 espn_standings, espn_teams, espn_team, espn_team_schedule, espn_news and
 espn_rankings (AP/Coaches polls and similar) cover the rest. For March Madness use
