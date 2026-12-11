@@ -102,63 +102,64 @@ _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempo
 
 mcp = FastMCP("espn-mcp", instructions=INSTRUCTIONS, middleware=[SafeOutputMiddleware()])
 
-_client: EspnClient | None = None
+class _State:
+    """All mutable server state in one place (instead of scattered module globals).
+
+    Process-wide caches expire so a long-running server doesn't serve stale data (e.g. NFL
+    kickoff times flexed mid-season, newly signed players).
+    """
+
+    CACHE_TTL_SECONDS = 3600.0
+
+    def __init__(self) -> None:
+        self.client: EspnClient | None = None
+        self.players_index: tuple[float, list[dict[str, Any]]] | None = None
+        self.pro_schedules: tuple[float, dict[str, Any]] | None = None
+
+    @classmethod
+    def fresh(cls, entry: tuple[float, Any] | None) -> bool:
+        return entry is not None and time.monotonic() - entry[0] < cls.CACHE_TTL_SECONDS
+
+
+_state = _State()
+CACHE_TTL_SECONDS = _State.CACHE_TTL_SECONDS
 
 
 def _get_client() -> EspnClient:
-    global _client
-    if _client is None:
-        _client = EspnClient(load_settings())
-    return _client
+    if _state.client is None:
+        _state.client = EspnClient(load_settings())
+    return _state.client
 
 
 def set_client_for_tests(client: EspnClient | None) -> None:
-    global _client
-    _client = client
+    _state.client = client
 
 
 def _reset_client() -> None:
     # Player/schedule caches are season-scoped; save_settings can't change the season, so only the client is dropped.
-    global _client
-    _client = None
-
-
-# Process-wide caches expire so a long-running server doesn't serve stale data (e.g. NFL
-# kickoff times flexed mid-season, newly signed players).
-CACHE_TTL_SECONDS = 3600.0
-
-_players_index: tuple[float, list[dict[str, Any]]] | None = None
-_pro_schedules: tuple[float, dict[str, Any]] | None = None
-
-
-def _fresh(entry: tuple[float, Any] | None) -> bool:
-    return entry is not None and time.monotonic() - entry[0] < CACHE_TTL_SECONDS
+    _state.client = None
 
 
 def _get_players_index(client: EspnClient) -> list[dict[str, Any]]:
     """ESPN's active-player index (used for name lookup), refreshed hourly."""
-    global _players_index
-    if not _fresh(_players_index):
-        _players_index = (time.monotonic(), client.get_players_index())
-    return _players_index[1]  # type: ignore[index]
+    if not _State.fresh(_state.players_index):
+        _state.players_index = (time.monotonic(), client.get_players_index())
+    return _state.players_index[1]  # type: ignore[index]
 
 
 def set_players_index_for_tests(index: list[dict[str, Any]] | None) -> None:
-    global _players_index
-    _players_index = None if index is None else (time.monotonic(), index)
+    _state.players_index = None if index is None else (time.monotonic(), index)
 
 
 def _get_pro_schedules(client: EspnClient) -> dict[str, Any]:
     """ESPN's NFL schedule/bye table, refreshed hourly."""
-    global _pro_schedules
-    if not _fresh(_pro_schedules):
-        _pro_schedules = (time.monotonic(), client.get_pro_schedules())
-    return _pro_schedules[1]  # type: ignore[index]
+    if not _State.fresh(_state.pro_schedules):
+        _state.pro_schedules = (time.monotonic(), client.get_pro_schedules())
+    return _state.pro_schedules[1]  # type: ignore[index]
 
 
 def set_pro_schedules_for_tests(schedules: dict[str, Any] | None) -> None:
-    global _pro_schedules
-    _pro_schedules = None if schedules is None else (time.monotonic(), schedules)
+    _state.pro_schedules = None if schedules is None else (time.monotonic(), schedules)
 
 
 # --- tools -------------------------------------------------------------------

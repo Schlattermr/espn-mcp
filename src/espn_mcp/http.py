@@ -110,6 +110,23 @@ class _TtlCache:
 _limiter = _RateLimiter()
 _cache = _TtlCache()
 
+# One pooled client for the whole process: keep-alive connections are reused across requests.
+# follow_redirects stays off (see module docstring); httpx.Client is safe to share between threads.
+_http: httpx.Client | None = None
+_http_lock = threading.Lock()
+
+
+def _client() -> httpx.Client:
+    global _http
+    with _http_lock:
+        if _http is None or _http.is_closed:
+            _http = httpx.Client(
+                follow_redirects=False,
+                timeout=TIMEOUT_SECONDS,
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            )
+        return _http
+
 
 def reset_for_tests() -> None:
     _cache.clear()
@@ -158,13 +175,12 @@ def get_json(
     for attempt in range(MAX_RETRIES + 1):
         _limiter.acquire()
         try:
-            with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SECONDS) as client:
-                with client.stream("GET", url, params=params, headers=req_headers) as response:
-                    if 300 <= response.status_code < 400:
-                        raise HttpStatusError(response.status_code, "")
-                    body = _read_capped(response)
-                    status = response.status_code
-                    retry_after = response.headers.get("retry-after", "")
+            with _client().stream("GET", url, params=params, headers=req_headers) as response:
+                if 300 <= response.status_code < 400:
+                    raise HttpStatusError(response.status_code, "")
+                body = _read_capped(response)
+                status = response.status_code
+                retry_after = response.headers.get("retry-after", "")
         except httpx.TransportError as e:
             if attempt < MAX_RETRIES:
                 _sleep(min(MAX_BACKOFF_SECONDS, 0.5 * 2**attempt))
