@@ -1,0 +1,616 @@
+"""FastMCP server exposing ESPN fantasy football tools."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from fastmcp import FastMCP
+from fastmcp.apps import PrefabAppConfig, ResourceCSP
+from fastmcp.exceptions import ToolError
+from fastmcp.tools import ToolResult
+
+from fantasy_mcp import settings_store
+from fantasy_mcp.cards import player_card, setup_card
+from fantasy_mcp.config import ConfigError, load_settings
+from fantasy_mcp.espn import EspnClient, EspnError
+from fantasy_mcp.filters import (
+    FilterError,
+    free_agent_filter,
+    normalize_position,
+    player_card_filter,
+    player_ids_filter,
+)
+from fantasy_mcp.players import is_id_like, needs_index, resolve_player, resolve_players
+from fantasy_mcp.shapes import (
+    find_matchup,
+    find_team_by_name,
+    shape_comparison,
+    shape_free_agent,
+    shape_league_settings,
+    shape_matchup,
+    shape_player_card,
+    shape_projections,
+    shape_standings,
+    shape_team,
+    shape_transactions,
+    shape_whoami,
+    team_by_id,
+)
+
+INSTRUCTIONS = """\
+Read-only access to the user's ESPN fantasy football league.
+
+Use these tools for any question about the user's team or league rather than
+answering from memory. Call get_my_team before giving lineup, start/sit, or
+roster advice, and base the advice on the roster and injury statuses it returns.
+
+Use get_matchup for anything about this week's game (or a past result / next
+week's preview via its week argument): score, projection, win probability,
+opponent, or per-player points. Use get_free_agents for pickup,
+waiver, or "who's available" questions, and compare candidates against the
+roster from get_my_team before recommending a move. Use get_transactions for
+adds, drops, trades, and waiver claims (pending ones included). Use get_player
+for questions about a specific player (history, outlook, who owns them); pass
+player_id from another tool's output when you have it. For "X or Y?" questions
+call compare_players with all the names at once rather than get_player
+repeatedly. Use get_standings for records, rankings, the playoff picture, or
+waiver order. Use get_team for another manager's roster (trade targets,
+positional depth); get_standings lists team ids. Only whoami,
+get_league_settings, get_standings, get_my_team, get_team, get_matchup,
+get_projections, get_free_agents, get_transactions, get_player,
+compare_players, setup, and save_settings exist.
+
+For start/sit or "set my lineup", call get_projections (pass next week's
+number once this week's games have started) and present its changes; it
+already applies this league's lineup slots. Call get_league_settings before
+pickup or trade advice so recommendations use this league's scoring (PPR or
+not) and roster limits; its result is stable for the season, so one call per
+conversation is enough.
+
+Nothing here can modify the team. If the user asks to make a move, describe
+what to do and let them do it on ESPN.
+
+If a tool says the league is not configured, or the user asks to set up,
+connect, update, or change their league or cookies, call setup and ask them to fill
+in the card -- do not ask them to paste cookies into the chat. If a tool
+fails with a message mentioning "cookies", the ESPN session cookies have
+expired: call setup; the card explains where to copy fresh ones. Clients
+that cannot show cards: the values go in the extension's settings in Claude
+Desktop (Settings → Extensions → ESPN Fantasy Football) or the .env file for
+a local checkout.
+"""
+
+logger = logging.getLogger(__name__)
+ESPN_CDN = "https://a.espncdn.com"
+
+mcp = FastMCP("fantasy-mcp", instructions=INSTRUCTIONS)
+
+_client: EspnClient | None = None
+
+
+def _get_client() -> EspnClient:
+    global _client
+    if _client is None:
+        _client = EspnClient(load_settings())
+    return _client
+
+
+def set_client_for_tests(client: EspnClient | None) -> None:
+    global _client
+    _client = client
+
+
+def _reset_client() -> None:
+    # Player/schedule caches are season-scoped; save_settings can't change the season, so only the client is dropped.
+    global _client
+    _client = None
+
+
+_players_index: list[dict[str, Any]] | None = None
+
+
+def _get_players_index(client: EspnClient) -> list[dict[str, Any]]:
+    """ESPN's active-player index, fetched once per process (used for name lookup)."""
+    global _players_index
+    if _players_index is None:
+        _players_index = client.get_players_index()
+    return _players_index
+
+
+def set_players_index_for_tests(index: list[dict[str, Any]] | None) -> None:
+    global _players_index
+    _players_index = index
+
+
+_pro_schedules: dict[str, Any] | None = None
+
+
+def _get_pro_schedules(client: EspnClient) -> dict[str, Any]:
+    """ESPN's NFL schedule/bye table, fetched once per process.
+
+    Kickoff times can be flexed by the NFL mid-season; a long-lived process
+    will keep the times it first saw. Restart the server to refresh.
+    """
+    global _pro_schedules
+    if _pro_schedules is None:
+        _pro_schedules = client.get_pro_schedules()
+    return _pro_schedules
+
+
+def set_pro_schedules_for_tests(schedules: dict[str, Any] | None) -> None:
+    global _pro_schedules
+    _pro_schedules = schedules
+
+
+# --- tools -------------------------------------------------------------------
+
+
+def _lookup_whoami(client: EspnClient) -> dict[str, Any]:
+    league = client.get("mTeam", "mSettings")
+    return shape_whoami(league, client.find_my_team_id(league), client.settings)
+
+
+@mcp.tool
+def whoami() -> dict[str, Any]:
+    """Verify ESPN credentials and league configuration.
+
+    Call this first. Cheap (one small request, no roster data). Returns the league
+    id/name, season, and the user's team id/name. Fails with an explanatory
+    message if cookies are expired or the league/team can't be resolved.
+    """
+    try:
+        return _lookup_whoami(_get_client())
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool(app=True)
+def setup() -> ToolResult:
+    """Show the in-chat setup card for connecting the user's ESPN league.
+
+    Call this when any tool reports the league is not configured, or when the
+    user asks to set up, connect, update, or change their league or cookies. The card
+    explains where to find the espn_s2 and SWID cookies, has one input per
+    value, and saves + verifies them via save_settings. Ask the user to fill in
+    the card; do not ask them to paste cookies into the chat. If this client
+    cannot display cards, tell the user to set the values in the extension's
+    settings in Claude Desktop or in .env for a local checkout (see README).
+    """
+    try:
+        current: dict[str, Any] = {"league_id": load_settings().league_id}
+    except ConfigError:
+        current = {}
+    return ToolResult(
+        content="Setup card shown. Ask the user to fill it in and press Save & test. "
+        "If they don't see a card, tell them to enter the values in the extension's "
+        "settings in Claude Desktop or in .env for a local checkout (see README).",
+        structured_content=setup_card(current),
+    )
+
+
+@mcp.tool
+def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") -> dict[str, Any]:
+    """Save ESPN credentials and league id, then verify them against ESPN.
+
+    Normally called by the setup card's Save & test button; you may call it
+    directly if the user pasted values into the chat. Returns {"ok": true,
+    "league_name", "team_name", "season"} on success, or {"ok": false,
+    "error": "..."} with a message to relay. Values are stored in a per-user
+    config file that takes precedence over the extension's settings form.
+    Values are written to the config file before the ESPN check, so on an
+    `ok: false` cookie error they are already saved (tell the user to
+    re-copy espn_s2/SWID); on a validation error nothing is written.
+    """
+    espn_s2, swid, league_id = espn_s2.strip(), swid.strip(), str(league_id).strip()
+    if not espn_s2:
+        return {"ok": False, "error": "espn_s2 is empty."}
+    if not (swid.startswith("{") and swid.endswith("}")):
+        return {"ok": False, "error": "SWID must include the curly braces, e.g. {1234ABCD-...}."}
+    if not league_id.isdecimal():
+        return {"ok": False, "error": f"League ID must be a number, got {league_id!r}."}
+    settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
+    _reset_client()
+    try:
+        who = _lookup_whoami(_get_client())
+    except (EspnError, ConfigError) as e:
+        return {"ok": False, "error": str(e)}
+    return {
+        "ok": True,
+        "league_name": who["league_name"],
+        "team_name": who["team_name"],
+        "season": who["season"],
+    }
+
+
+@mcp.tool
+def get_league_settings() -> dict[str, Any]:
+    """League rules: scoring, roster construction, schedule/playoffs, waivers, trades.
+
+    Call this before start/sit, pickup, or trade advice so recommendations use
+    this league's scoring (scoring.ppr = points per reception; scoring.summary
+    is a one-line description; scoring.rules maps stat names -- the same names
+    get_player's game log uses -- to points, with unmapped ESPN ids as stat_<id>).
+    roster.lineup gives starting slots and bench/IR counts; roster.position_limits
+    caps how many of a position a team may roster. waivers describes the claim
+    system (budget is FAAB dollars when present); trades.deadline is a UTC date.
+    """
+    try:
+        client = _get_client()
+        return shape_league_settings(client.get("mSettings"))
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_standings() -> dict[str, Any]:
+    """League standings: rank, record, points for/against, streak, projected finish, waiver order.
+
+    Use this for "where do I stand", "who's in the playoff picture", "who has
+    the top waiver priority", or "who's been active on waivers/trades". Teams
+    are ordered by ESPN's playoff seed (falling back to wins then points for
+    when ESPN hasn't seeded yet, e.g. preseason); is_me marks the user's team; owner is
+    the ESPN member name; projected_rank is ESPN's projected final standing;
+    clinched is set once a team has clinched a playoff spot. Records and points
+    update when ESPN finalizes each week (use get_matchup for live scores).
+    """
+    try:
+        client = _get_client()
+        league = client.get("mTeam", "mStandings", "mSettings")
+        try:
+            my_team_id: int | None = client.find_my_team_id(league)
+        except EspnError:
+            my_team_id = None  # standings are still useful without knowing which team is ours
+        return shape_standings(league, my_team_id)
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_my_team() -> dict[str, Any]:
+    """Return the user's fantasy team: season record, points, and full roster.
+
+    Each roster row has: player_id (pass to get_player); name; position (the
+    player's NFL position, e.g. QB/RB/WR);
+    slot (the fantasy lineup slot — BENCH and IR mean not starting, anything else
+    is a starter); pro_team (NFL team abbreviation); injury_status; projected
+    (ESPN's projection for the current NFL week, null if unavailable). Rows are
+    ordered starters first, then bench, then IR. Record and points are
+    season-to-date for the configured season.
+    """
+    try:
+        client = _get_client()
+        league = client.get("mTeam", "mRoster")
+        team_id = client.find_my_team_id(league)
+        return shape_team(
+            team_by_id(league, team_id),
+            league=league,
+            scoring_period=league.get("scoringPeriodId"),
+            season=league.get("seasonId"),
+        )
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+MAX_WEEK = 18
+
+
+@mcp.tool
+def get_team(team: str | int) -> dict[str, Any]:
+    """Another league team's roster: record, points, and players with current-week projections.
+
+    Use this for trade targets, "who has the most RBs", or "what does Lucas's
+    team look like". team is a team id (from get_standings or get_matchup) or a
+    name / abbreviation (case-insensitive; a partial name works if unique).
+    Same shape as get_my_team: owner, record, points_for/against, and roster
+    rows with player_id, name, position, slot, pro_team, injury_status, and
+    projected for the current NFL week.
+    """
+    try:
+        client = _get_client()
+        league = client.get("mTeam", "mRoster")
+        if is_id_like(team):
+            found = team_by_id(league, int(str(team).strip()))
+        else:
+            found = find_team_by_name(league, str(team))
+        return shape_team(
+            found, league=league, scoring_period=league.get("scoringPeriodId"), season=league.get("seasonId")
+        )
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_matchup(week: int | None = None) -> dict[str, Any]:
+    """Return the user's head-to-head matchup for the current week (or a given week).
+
+    Use this for "am I winning?", "who am I playing?", or "should I have started
+    X?". week defaults to the current matchup period (current_week); pass an
+    earlier week for a final result or next week's number for a preview with
+    projections. There is no per-player game-state field:
+    points of 0.0 may mean the player has not played yet OR played and scored
+    nothing -- do not claim to know which.
+
+    Top level: week; status (UPCOMING, IN_PROGRESS, or FINAL); is_home; my_team;
+    opponent. Each team has: team_id, name, abbrev, score (fantasy points so far
+    this week), projected (ESPN's live projection for the week's final score, or
+    for a future week the sum of starters' player projections -- see
+    projected_source: "espn" | "sum_of_starters" | null),
+    win_probability (0-1, may be null), and roster. Each roster row has the same
+    fields as get_my_team (player_id, name, position, slot, pro_team, injury_status) plus
+    points (scored so far this week) and projected (ESPN's projection for this
+    player this week; null if unavailable). Only rows whose slot is not BENCH or IR
+    count toward score.
+    """
+    if week is not None and not 1 <= week <= MAX_WEEK:
+        raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
+    try:
+        client = _get_client()
+        league = client.get("mMatchup", "mMatchupScore", "mTeam", scoring_period=week)
+        team_id = client.find_my_team_id(league)
+        current_week = league.get("status", {}).get("currentMatchupPeriod")
+        if current_week is None:
+            raise EspnError("ESPN response is missing status.currentMatchupPeriod.")
+        game = find_matchup(league, team_id, week or current_week)
+        return {"current_week": current_week, **shape_matchup(game, league, team_id)}
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_projections(week: int | None = None) -> dict[str, Any]:
+    """ESPN projections for the user's roster for one NFL week, with a suggested optimal lineup.
+
+    Use this for "set my lineup", "start X or Y?", or "who's on bye?". week
+    defaults to current_week (the league's current NFL week, which ESPN keeps
+    until the week's games finish); to plan ahead once games have kicked off,
+    call again with week = current_week + 1. Projections are null until ESPN
+    publishes them.
+
+    players: every rostered player with slot (current lineup slot), opponent
+    ("@KC" away, "vs KC" home, "BYE"), kickoff (UTC), and projected (ESPN's
+    points projection for that week; null if ESPN has none). suggested_lineup
+    fills this league's starting slots (including FLEX/superflex slots and
+    their eligibility rules) to maximize projected points; players on IR or
+    marked OUT/suspended are never started. changes lists who to start (with
+    their suggested slot) and who to sit (with their current slot) to get
+    there, plus the projected gain; a continuing starter that merely moves
+    slots appears only in suggested_lineup. Present changes to the user rather
+    than the whole table when they ask for lineup advice.
+    """
+    if week is not None and not 1 <= week <= MAX_WEEK:
+        raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
+    try:
+        client = _get_client()
+        league = client.get("mTeam", "mRoster", "mSettings")
+        team_id = client.find_my_team_id(league)
+        entries = (team_by_id(league, team_id).get("roster") or {}).get("entries") or []
+        counts = {
+            int(slot): count
+            for slot, count in ((league.get("settings") or {}).get("rosterSettings") or {})
+            .get("lineupSlotCounts", {})
+            .items()
+        }
+        current_week = league.get("scoringPeriodId")
+        if current_week is None:
+            raise EspnError("ESPN response is missing scoringPeriodId.")
+        target_week = week or current_week
+        ids_ = [e.get("playerId") for e in entries if e.get("playerId") is not None]
+        proj = client.get(
+            "kona_player_info", fantasy_filter=player_ids_filter(ids_), scoring_period=target_week
+        )
+        schedules = _get_pro_schedules(client)
+        return shape_projections(
+            target_week,
+            entries,
+            proj.get("players") or [],
+            schedules,
+            counts,
+            season=league.get("seasonId", client.settings.season),
+            current_week=current_week,
+        )
+    except (FilterError, EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_free_agents(
+    position: str | None = None,
+    limit: int = 10,
+    sort: str = "owned",
+) -> dict[str, Any]:
+    """List available players (free agents and waiver claims) in the user's league.
+
+    Use this for "who should I pick up?", "best available RB", or "who's trending".
+
+    Args: position -- one of QB, RB, WR, TE, K, D_ST (case-insensitive; D/ST also
+    accepted); omit for all positions. limit -- 1 to 50, default 10. sort --
+    "owned" (most rostered across ESPN first, default) or "projected" (highest
+    season projection first).
+
+    Each player row: player_id (pass to get_player), name, position, pro_team,
+    injury_status, status (FREEAGENT =
+    add immediately; WAIVERS = must submit a claim), percent_owned (% of ESPN
+    leagues rostering them), percent_change (ownership trend -- positive means
+    being picked up), season_projected / season_points (full-season projected /
+    scored so far), week_projected / week_points (current NFL week; 0.0 may mean
+    not played yet OR played and scored nothing), and positional_rank (ESPN's
+    season rank at their position; null if unavailable). Next-week projections
+    are not available from this tool.
+    """
+    try:
+        client = _get_client()
+        fantasy_filter = free_agent_filter(
+            season=client.settings.season, position=position, limit=limit, sort=sort
+        )
+        league = client.get("kona_player_info", "mStatus", fantasy_filter=fantasy_filter)
+        period = league.get("scoringPeriodId")
+        if period is None:
+            raise EspnError("ESPN response is missing scoringPeriodId.")
+        season = league.get("seasonId", client.settings.season)
+        players = [shape_free_agent(e, period, season) for e in league.get("players", [])]
+        return {
+            "week": period,
+            "position": normalize_position(position) if position else None,
+            "sort": sort,
+            "players": players,
+        }
+    except (FilterError, EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool
+def get_transactions(
+    team: str | int | None = None,
+    limit: int = 25,
+    include_lineup_moves: bool = False,
+) -> dict[str, Any]:
+    """League transaction log: adds, drops, waiver claims (including pending), and trades.
+
+    Use this for "who dropped X", "did my waiver claim go through", recent
+    trades, or waiver activity. Newest first. A pending waiver claim has
+    status PENDING; its processed field is when ESPN will run it (already
+    executed claims/trades have processed set to when they ran). Lineup
+    moves (bench/slot changes, not adds or drops) are hidden unless
+    include_lineup_moves is true -- they rarely matter for these questions.
+
+    Args: team -- id or name/abbreviation (case-insensitive, partial name ok)
+    to filter to one team's transactions, including trades where that team is
+    the other side; omit for the whole league. limit -- 1 to 100, default 25.
+
+    Each row: id, type (WAIVER, FREEAGENT, TRADE, LINEUP, or DRAFT), status
+    (e.g. PENDING, EXECUTED, DECLINED, VETOED), espn_type (ESPN's raw type,
+    e.g. TRADE_ACCEPT), week, team (who initiated it), proposed/processed
+    (UTC timestamps), bid (FAAB dollars, 0 if none), items (action ADD/DROP/
+    LINEUP/TRADE/DRAFT, player_id, name -- null if not in the player index --
+    position, pro_team, from_team/to_team, from_slot/to_slot), and a one-line
+    summary.
+    """
+    if not 1 <= limit <= 100:
+        raise ToolError(f"limit must be between 1 and 100 (got {limit}).")
+    try:
+        client = _get_client()
+        league = client.get("mTransactions2", "mTeam")
+        team_id = None
+        if team is not None:
+            found = team_by_id(league, int(str(team).strip())) if is_id_like(team) else find_team_by_name(
+                league, str(team)
+            )
+            team_id = found["id"]
+        index_by_id: dict[int, Any] = {}
+        if any(t.get("items") for t in league.get("transactions") or []):
+            index_by_id = {p["id"]: p for p in _get_players_index(client)}
+        return shape_transactions(
+            league, index_by_id, team_id=team_id, limit=limit, include_lineup_moves=include_lineup_moves
+        )
+    except (EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+@mcp.tool(app=PrefabAppConfig(csp=ResourceCSP(resource_domains=[ESPN_CDN])))
+def get_player(name: str | None = None, player_id: int | None = None) -> ToolResult:
+    """Full profile for one player: status, league ownership, season numbers, outlook, game log.
+
+    Use this for "tell me about X", "how has X been doing", "who has X in my
+    league", or "is X worth a claim". Pass exactly one of: name (full name is
+    best; a partial name works if it matches one active player) or player_id
+    (from any other tool's rows -- prefer this when you have it).
+
+    Returns: player_id, name, position, pro_team, injury_status, injured,
+    eligible_slots; league_status (ONTEAM / FREEAGENT / WAIVERS) and owned_by
+    (the league team rostering them, or null); ownership across all ESPN leagues
+    (percent_owned, percent_started, percent_change = trend, adp); season
+    {year, projected, points, positional_rank}; last_season {year, points};
+    outlook (ESPN's written preseason summary); game_log newest first, each
+    week with points, projected (null until ESPN publishes it), and stats --
+    raw counts such as rush_yds, targets, pass_td, fg_made_40_49, dst_sacks
+    (zero-valued stats omitted). Covers this season and last. No news
+    articles or opponent-matchup ratings. Name lookup uses a snapshot of ESPN's
+    active-player list taken when the server started; a player signed since then
+    may not resolve by name but still works by player_id. In clients that
+    support MCP Apps this renders as a card; the JSON profile is always
+    returned as text. headshot_url points at ESPN's CDN (team logo for a D/ST)
+    and is not verified to exist.
+    """
+    if (name is None) == (player_id is None):
+        raise ToolError("Pass exactly one of name or player_id.")
+    try:
+        client = _get_client()
+        if player_id is None:
+            player_id = resolve_player(name, _get_players_index(client))
+        fantasy_filter = player_card_filter(player_id, season=client.settings.season)
+        league = client.get("kona_playercard", "mTeam", "mStatus", fantasy_filter=fantasy_filter)
+        entries = league.get("players") or []
+        if not entries:
+            raise EspnError(f"ESPN returned no player with id {player_id}.")
+        league.setdefault("seasonId", client.settings.season)
+        profile = shape_player_card(entries[0], league)
+        text = json.dumps(profile, ensure_ascii=False, separators=(",", ":"))
+        try:  # build AND serialize the card here; a presentation bug must never cost the data
+            return ToolResult(content=text, structured_content=player_card(profile))
+        except Exception:
+            logger.exception("player_card failed to render; returning JSON only")
+            return ToolResult(content=text)
+    except (FilterError, EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+MAX_COMPARE = 6
+
+
+@mcp.tool
+def compare_players(players: list[str | int], week: int | None = None) -> dict[str, Any]:
+    """Compare 2-6 players side by side for "X or Y?" decisions.
+
+    players may mix names and player_ids (ids from other tools are precise;
+    names are matched against ESPN's active-player index). Ambiguous or
+    unknown names are returned in `unresolved` with candidate ids -- retry
+    just those, the rest still come back. week defaults to the league's
+    current NFL week; pass next week's number to plan ahead.
+
+    Each row: identity/status/owned_by; week {projected, opponent, kickoff};
+    season {projected, points, positional_rank, games, avg}; last_3 (points in
+    the most recent games this season, newest first); last_season {points,
+    games, avg} or null; percent_owned / percent_change (ESPN-wide ownership
+    and trend). Rows keep the input order.
+    """
+    if not 2 <= len(players) <= MAX_COMPARE:
+        raise ToolError(f"Pass between 2 and {MAX_COMPARE} players (got {len(players)}).")
+    if week is not None and not 1 <= week <= MAX_WEEK:
+        raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
+    try:
+        client = _get_client()
+        index = _get_players_index(client) if needs_index(players) else []
+        ids_, unresolved = resolve_players(players, index)
+        if not ids_:
+            raise EspnError("No players could be resolved: " + "; ".join(u["error"] for u in unresolved))
+        if week is None:
+            status = client.get("mStatus")
+            week = (status.get("status") or {}).get("currentMatchupPeriod")
+            if week is None:
+                raise EspnError("ESPN response is missing status.currentMatchupPeriod.")
+        league = client.get(
+            "kona_playercard", "mTeam", "mStatus",
+            fantasy_filter=player_card_filter(ids_, season=client.settings.season),
+            scoring_period=week,
+        )
+        by_id = {e.get("id"): e for e in league.get("players") or []}
+        ordered = [by_id.get(pid) or {"id": pid, "error": f"ESPN returned no player with id {pid}."} for pid in ids_]
+        result: dict[str, Any] = {
+            "week": week,
+            "players": shape_comparison(ordered, league, week, _get_pro_schedules(client)),
+        }
+        if unresolved:
+            result["unresolved"] = unresolved
+        return result
+    except (FilterError, EspnError, ConfigError) as e:
+        raise ToolError(str(e)) from e
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

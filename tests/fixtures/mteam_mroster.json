@@ -1,0 +1,107 @@
+{
+  "id": 4242,
+  "seasonId": 2026,
+  "settings": {
+    "name": "Test League"
+  },
+  "members": [
+    {
+      "id": "{ABC-123}",
+      "displayName": "espnfan1",
+      "firstName": "Alex",
+      "lastName": "Owner"
+    },
+    {
+      "id": "{DEF-456}",
+      "displayName": "rivalfan"
+    }
+  ],
+  "teams": [
+    {
+      "id": 3,
+      "name": "My Squad",
+      "abbrev": "MYS",
+      "owners": [
+        "{abc-123}"
+      ],
+      "record": {
+        "overall": {
+          "wins": 1,
+          "losses": 0,
+          "ties": 0,
+          "pointsFor": 128.4,
+          "pointsAgainst": 101.2
+        }
+      },
+      "roster": {
+        "entries": [
+          {
+            "lineupSlotId": 20,
+            "playerId": 101,
+            "playerPoolEntry": {
+              "player": {
+                "fullName": "Bench Guy",
+                "defaultPositionId": 2,
+                "proTeamId": 6,
+                "injuryStatus": "QUESTIONABLE"
+              }
+            }
+          },
+          {
+            "lineupSlotId": 0,
+            "playerId": 102,
+            "playerPoolEntry": {
+              "player": {
+                "fullName": "Josh Allen",
+                "defaultPositionId": 1,
+                "proTeamId": 2,
+                "injuryStatus": "ACTIVE",
+                "stats": [
+                  {
+                    "seasonId": 2026,
+                    "scoringPeriodId": 1,
+                    "statSourceId": 1,
+                    "appliedTotal": 22.4
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "lineupSlotId": 23,
+            "playerId": 103,
+            "playerPoolEntry": {
+              "player": {
+                "fullName": "Flex Player",
+                "defaultPositionId": 3,
+                "proTeamId": 99,
+                "injuryStatus": "ACTIVE"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "Rival Team",
+      "abbrev": "RIV",
+      "owners": [
+        "{DEF-456}"
+      ],
+      "record": {
+        "overall": {
+          "wins": 0,
+          "losses": 1,
+          "ties": 0,
+          "pointsFor": 101.2,
+          "pointsAgainst": 128.4
+        }
+      },
+      "roster": {
+        "entries": []
+      }
+    }
+  ],
+  "scoringPeriodId": 1
+}

@@ -1,0 +1,71 @@
+{
+  "scoringPeriodId": 1,
+  "seasonId": 2026,
+  "players": [
+    {
+      "status": "WAIVERS",
+      "id": 301,
+      "onTeamId": 0,
+      "ratings": {
+        "0": {
+          "positionalRanking": 38,
+          "totalRanking": 273
+        }
+      },
+      "player": {
+        "fullName": "Waiver Back",
+        "defaultPositionId": 2,
+        "proTeamId": 25,
+        "injuryStatus": "ACTIVE",
+        "ownership": {
+          "percentOwned": 15.42,
+          "percentChange": -0.03,
+          "percentStarted": 0.22
+        },
+        "stats": [
+          {
+            "seasonId": 2025,
+            "scoringPeriodId": 0,
+            "statSourceId": 1,
+            "appliedTotal": 999.0
+          },
+          {
+            "seasonId": 2026,
+            "scoringPeriodId": 1,
+            "statSourceId": 0,
+            "appliedTotal": 8.0
+          },
+          {
+            "seasonId": 2026,
+            "scoringPeriodId": 1,
+            "statSourceId": 1,
+            "appliedTotal": 4.5
+          },
+          {
+            "seasonId": 2026,
+            "scoringPeriodId": 0,
+            "statSourceId": 0,
+            "appliedTotal": 8.0
+          },
+          {
+            "seasonId": 2026,
+            "scoringPeriodId": 0,
+            "statSourceId": 1,
+            "appliedTotal": 113.78
+          }
+        ]
+      }
+    },
+    {
+      "status": "FREEAGENT",
+      "id": 302,
+      "onTeamId": 0,
+      "player": {
+        "fullName": "Sparse Receiver",
+        "defaultPositionId": 3,
+        "proTeamId": 22,
+        "injuryStatus": "QUESTIONABLE"
+      }
+    }
+  ]
+}

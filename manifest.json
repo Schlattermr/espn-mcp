@@ -1,0 +1,71 @@
+{
+  "manifest_version": "0.4",
+  "name": "fantasy-mcp",
+  "display_name": "ESPN Fantasy Football",
+  "version": "0.1.0",
+  "description": "Read-only access to your ESPN fantasy football team, matchup, free agents, players, standings, and league scoring rules. Set it up in chat: just ask Claude to connect your league.",
+  "author": {
+    "name": "Thomas Jack Carroll"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jolfr/fantasy-football-mcp"
+  },
+  "license": "GPL-2.0-only",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/fantasy_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--no-dev", "--directory", "${__dirname}", "fantasy-mcp"],
+      "env": {
+        "ESPN_S2": "${user_config.espn_s2}",
+        "ESPN_SWID": "${user_config.swid}",
+        "ESPN_LEAGUE_ID": "${user_config.league_id}",
+        "ESPN_SEASON": "${user_config.season}",
+        "ESPN_TEAM_ID": "${user_config.team_id}"
+      }
+    }
+  },
+  "user_config": {
+    "espn_s2": {
+      "type": "string",
+      "title": "espn_s2 cookie",
+      "description": "Optional — or ask Claude to set up your league in chat. Copy from your browser's cookies for espn.com (dev tools → Application → Cookies) while logged in to ESPN. Step-by-step: https://github.com/jolfr/fantasy-football-mcp#get-your-espn-cookies-and-league-id",
+      "sensitive": true,
+      "required": false
+    },
+    "swid": {
+      "type": "string",
+      "title": "SWID cookie",
+      "description": "Optional — or ask Claude to set up your league in chat. Same place as espn_s2. Keep the curly braces, e.g. {1234ABCD-...}.",
+      "sensitive": true,
+      "required": false
+    },
+    "league_id": {
+      "type": "number",
+      "title": "League ID",
+      "description": "Optional — or ask Claude to set up your league in chat. The leagueId=... number in your league's URL on fantasy.espn.com.",
+      "required": false
+    },
+    "season": {
+      "type": "number",
+      "title": "Season (optional)",
+      "description": "Defaults to the current calendar year (e.g. 2026). Set it during Jan-Jul to keep looking at last season.",
+      "required": false
+    },
+    "team_id": {
+      "type": "number",
+      "title": "Team ID (optional)",
+      "description": "Leave blank to auto-detect your team from your SWID, or enter the teamId=... number from your team's URL.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "python": ">=3.12"
+    }
+  },
+  "keywords": ["espn", "fantasy", "football", "nfl"]
+}
