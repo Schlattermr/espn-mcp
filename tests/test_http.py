@@ -114,3 +114,15 @@ def test_connection_errors_retry_then_fail_cleanly():
     with pytest.raises(http.HttpError, match="Could not reach ESPN: ConnectError"):
         http.get_json(PUBLIC)
     assert route.call_count == http.MAX_RETRIES + 1
+
+
+@respx.mock
+def test_cookies_set_by_espn_are_never_stored_or_replayed():
+    """A Set-Cookie from the fantasy host must not ride along on later requests to public hosts."""
+    http.reset_for_tests()
+    respx.get("https://lm-api-reads.fantasy.espn.com/x").mock(return_value=httpx.Response(
+        200, json={}, headers={"set-cookie": "espn_s2=FROMRESPONSE; Domain=.espn.com; Path=/; Secure"}))
+    public = respx.get("https://site.api.espn.com/y").mock(return_value=httpx.Response(200, json={}))
+    http.get_json("https://lm-api-reads.fantasy.espn.com/x", cookies={"espn_s2": "abcdef", "SWID": "{x}"})
+    http.get_json("https://site.api.espn.com/y")
+    assert "cookie" not in public.calls.last.request.headers

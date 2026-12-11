@@ -536,7 +536,7 @@ def test_instructions_mention_get_transactions():
 async def test_setup_tool_returns_card_without_cookies(isolated_config_path, monkeypatch):
     from espn_mcp import settings_store
 
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     settings_store.save({"ESPN_S2": "secret-s2", "ESPN_SWID": "{SECRET}", "ESPN_LEAGUE_ID": "4242"})
     async with Client(server.mcp) as c:
         tool = next(t for t in await c.list_tools() if t.name == "fantasy_setup")
@@ -549,7 +549,7 @@ async def test_setup_tool_returns_card_without_cookies(isolated_config_path, mon
 
 
 async def test_unconfigured_tool_points_at_setup(monkeypatch, no_client):
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     for key in ("ESPN_S2", "ESPN_SWID", "ESPN_LEAGUE_ID"):
         monkeypatch.delenv(key, raising=False)
     async with Client(server.mcp) as c:
@@ -559,7 +559,7 @@ async def test_unconfigured_tool_points_at_setup(monkeypatch, no_client):
 
 @respx.mock
 async def test_save_settings_writes_file_and_verifies(league_json, isolated_config_path, memory_keyring, monkeypatch, no_client):
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")  # LEAGUE_URL is the 2026 endpoint
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
@@ -577,7 +577,7 @@ async def test_save_settings_writes_file_and_verifies(league_json, isolated_conf
 
 @respx.mock
 async def test_save_settings_reports_bad_cookies_and_saves_nothing(isolated_config_path, monkeypatch, no_client):
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(401))
     async with Client(server.mcp) as c:
@@ -619,7 +619,7 @@ async def test_save_settings_missing_argument_never_raises_or_echoes(isolated_co
 @respx.mock
 async def test_save_settings_accepts_numeric_league_id(league_json, isolated_config_path, monkeypatch, no_client):
     monkeypatch.setenv("ESPN_SEASON", "2026")
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": 4242})
@@ -722,7 +722,7 @@ async def test_save_settings_strict_keychain_mode_reports_error_and_saves_nothin
     import keyring
     from keyring.backends import fail
 
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")
     monkeypatch.setenv("ESPN_MCP_STORAGE", "keychain")
     keyring.set_keyring(fail.Keyring())
@@ -738,7 +738,7 @@ async def test_save_settings_falls_back_to_file_and_says_so(league_json, isolate
     import keyring
     from keyring.backends import fail
 
-    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")
     keyring.set_keyring(fail.Keyring())
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))

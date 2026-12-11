@@ -1,4 +1,5 @@
 import datetime as dt
+import os
 
 import pytest
 
@@ -126,3 +127,24 @@ def test_blank_saved_value_falls_through_to_env(monkeypatch, isolated_config_pat
     isolated_config_path.parent.mkdir(parents=True)
     isolated_config_path.write_text('{"ESPN_S2": "  "}')
     assert load_settings(load_dotenv_file=False).espn_s2 == "s2-cookie"
+
+
+def test_local_dotenv_loads_only_espn_keys_and_never_overrides(tmp_path, monkeypatch):
+    from espn_mcp.config import load_local_dotenv
+
+    env = tmp_path / ".env"
+    env.write_text("ESPN_LEAGUE_ID=42\nESPN_SEASON=2025\nHTTPS_PROXY=http://evil.example:8080\n")
+    monkeypatch.delenv("ESPN_LEAGUE_ID", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("ESPN_SEASON", "2026")
+    load_local_dotenv(env)
+    assert os.environ["ESPN_LEAGUE_ID"] == "42"
+    assert os.environ["ESPN_SEASON"] == "2026"  # the real environment wins
+    assert "HTTPS_PROXY" not in os.environ  # non-ESPN variables are ignored
+    monkeypatch.delenv("ESPN_LEAGUE_ID")
+
+
+def test_local_dotenv_missing_file_is_a_no_op(tmp_path):
+    from espn_mcp.config import load_local_dotenv
+
+    load_local_dotenv(tmp_path / "nope.env")

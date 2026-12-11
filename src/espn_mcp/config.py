@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime as dt
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 from espn_mcp import safety, settings_store
 
@@ -55,9 +56,28 @@ def _value(name: str, saved: dict[str, str]) -> str | None:
     return _clean(saved.get(name)) or _env(name)
 
 
+# A local checkout's .env lives at the repository root (src/espn_mcp/config.py -> ../../.env).
+DOTENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+
+
+def load_local_dotenv(path: Path | None = None) -> None:
+    """Load ESPN_* settings from the checkout's own .env (never overriding the environment).
+
+    Deliberately not python-dotenv's default search, which walks up through every parent folder
+    (e.g. the user's home) and would import whatever variables an unrelated .env holds, such as
+    proxy or CA-bundle settings that change where this process sends its traffic.
+    """
+    path = path or DOTENV_PATH
+    if not path.is_file():
+        return
+    for key, value in dotenv_values(path).items():
+        if key.startswith("ESPN_") and value is not None and key not in os.environ:
+            os.environ[key] = value
+
+
 def load_settings(load_dotenv_file: bool = True) -> Settings:
     if load_dotenv_file:
-        load_dotenv()
+        load_local_dotenv()
     saved = settings_store.load()
 
     required = {k: v for k in _REQUIRED if (v := _value(k, saved)) is not None}

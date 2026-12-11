@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "espn-mcp",
   "display_name": "ESPN Sports & Fantasy",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Safe, read-only ESPN data for Claude: live scores, standings, schedules, news, rankings and March Madness (no login), plus your private ESPN fantasy football league. Nothing can change your team. Set up the fantasy side in chat: just ask Claude to connect your league.",
   "author": {
     "name": "Thomas Jack Carroll"

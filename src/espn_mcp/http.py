@@ -5,7 +5,8 @@ Hard rules, enforced here rather than trusted to callers:
 * GET only. Nothing in this package can modify anything on ESPN.
 * https only, to an exact-hostname allowlist (no wildcards, no user-supplied hosts or
   URLs, no userinfo). Tool arguments only ever become validated path/query *values*.
-* Cookies are attached only to the fantasy hosts, never to the public hosts.
+* Cookies are attached only to the fantasy hosts, never to the public hosts, and cookies that
+  ESPN sets in responses are never stored or replayed.
 * Redirects are never followed (a redirect could carry cookies to another host).
 * Responses are streamed with a hard size cap and a timeout.
 * Public (credential-free) responses are cached briefly and all requests are
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import threading
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 import time
 from collections import OrderedDict
 from typing import Any
@@ -110,6 +112,17 @@ class _TtlCache:
 _limiter = _RateLimiter()
 _cache = _TtlCache()
 
+class _NoStorePolicy(DefaultCookiePolicy):
+    """Refuse every Set-Cookie: the only cookies ever sent are the ones get_json attaches itself.
+
+    httpx clients keep a cookie jar by default and replay stored cookies to any matching host, so a
+    cookie set by the fantasy host for ``.espn.com`` would otherwise be sent to the public hosts.
+    """
+
+    def set_ok(self, cookie, request):  # type: ignore[no-untyped-def]
+        return False
+
+
 # One pooled client for the whole process: keep-alive connections are reused across requests.
 # follow_redirects stays off (see module docstring); httpx.Client is safe to share between threads.
 _http: httpx.Client | None = None
@@ -122,6 +135,7 @@ def _client() -> httpx.Client:
         if _http is None or _http.is_closed:
             _http = httpx.Client(
                 follow_redirects=False,
+                cookies=CookieJar(policy=_NoStorePolicy()),
                 timeout=TIMEOUT_SECONDS,
                 limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
             )
