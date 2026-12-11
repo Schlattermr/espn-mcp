@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
   schedule:
     - cron: "17 9 * * 1"  # weekly, so newly published advisories are caught without a push
 
@@ -12,7 +13,12 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Windows too: settings/keychain file handling differs there (most users run Claude Desktop on it).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
