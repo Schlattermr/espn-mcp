@@ -113,3 +113,11 @@ def test_player_ids_filter():
     assert out == {"players": {"filterIds": {"value": [3, 1, 2]}}}
     out["players"]["filterIds"]["value"].append(9)
     assert player_ids_filter([3, 1, 2])["players"]["filterIds"]["value"] == [3, 1, 2]
+
+
+def test_dst_aliases_normalize():
+    from espn_mcp.filters import normalize_position
+
+    for raw in ("D/ST", "d_st", "DST", "def", " Dst "):
+        assert normalize_position(raw) == "D_ST"
+    assert normalize_position("rb") == "RB"

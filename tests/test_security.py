@@ -75,3 +75,21 @@ async def test_fantasy_cookies_only_sent_to_fantasy_host(client, league_json):
     async with Client(server.mcp) as c:
         await c.call_tool("fantasy_whoami", {})
     assert route.calls.last.request.url.host == "lm-api-reads.fantasy.espn.com"
+
+
+def test_middleware_redacts_secrets_inside_json_results():
+    import json as _json
+
+    from mcp.types import TextContent
+    from fastmcp.tools import ToolResult
+
+    from espn_mcp import safety
+    from espn_mcp.middleware import _clean_result
+
+    safety.register_secrets("SECRETCOOKIEVALUE123")
+    payload = {"ok": False, "error": "ESPN returned HTTP 500: echo SECRETCOOKIEVALUE123"}
+    result = _clean_result(ToolResult(content=[TextContent(type="text", text=_json.dumps(payload))],
+                                      structured_content=payload))
+    assert "SECRETCOOKIEVALUE123" not in result.content[0].text
+    assert _json.loads(result.content[0].text)["error"].endswith("[redacted]")
+    assert "SECRETCOOKIEVALUE123" not in _json.dumps(result.structured_content)

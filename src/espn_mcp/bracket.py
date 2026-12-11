@@ -174,7 +174,8 @@ def _compact_game(g: dict[str, Any], matchups: dict[str, Any], stats: dict[str, 
         "teams": teams,
     }
     seeds = [t.get("seed") for t in g["teams"]]
-    if all(isinstance(x, int) for x in seeds) and seeds[0] != seeds[1]:
+    # A not-yet-filled game can list fewer than two competitors; only a real pairing has a matchup.
+    if len(seeds) == 2 and all(isinstance(x, int) for x in seeds) and seeds[0] != seeds[1]:
         fav, dog = sorted(seeds)
         out["seed_matchup_history"] = {"matchup": f"{fav}v{dog}", **(matchups.get(f"{fav}v{dog}") or {"games": 0})}
     return out

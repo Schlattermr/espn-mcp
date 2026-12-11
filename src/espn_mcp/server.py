@@ -30,6 +30,7 @@ from espn_mcp.players import is_id_like, needs_index, resolve_player, resolve_pl
 from espn_mcp.shapes import (
     find_matchup,
     find_team_by_name,
+    scoring_period_for_matchup,
     shape_comparison,
     shape_free_agent,
     shape_league_settings,
@@ -375,11 +376,13 @@ def get_matchup(week: int | None = None) -> dict[str, Any]:
     Use this for "am I winning?", "who am I playing?", or "should I have started
     X?". week defaults to the current matchup period (current_week); pass an
     earlier week for a final result or next week's number for a preview with
-    projections. There is no per-player game-state field:
+    projections. week is the fantasy matchup period; in a multi-week matchup (e.g. a
+    two-week playoff round) score/projected cover the whole matchup while roster rows
+    cover one NFL week, given as scoring_period. There is no per-player game-state field:
     points of 0.0 may mean the player has not played yet OR played and scored
     nothing -- do not claim to know which.
 
-    Top level: week; status (UPCOMING, IN_PROGRESS, or FINAL); is_home; my_team;
+    Top level: week; scoring_period; status (UPCOMING, IN_PROGRESS, or FINAL); is_home; my_team;
     opponent. Each team has: team_id, name, abbrev, score (fantasy points so far
     this week), projected (ESPN's live projection for the week's final score, or
     for a future week the sum of starters' player projections -- see
@@ -394,7 +397,12 @@ def get_matchup(week: int | None = None) -> dict[str, Any]:
         raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
     try:
         client = _get_client()
-        league = client.get("mMatchup", "mMatchupScore", "mTeam", scoring_period=week)
+        scoring_period = None
+        if week is not None:
+            # A matchup period can span several NFL weeks (e.g. two-week playoff rounds), so the
+            # roster week to request is looked up from the league's schedule, not assumed equal.
+            scoring_period = scoring_period_for_matchup(client.get("mSettings"), week)
+        league = client.get("mMatchup", "mMatchupScore", "mTeam", scoring_period=scoring_period)
         team_id = client.find_my_team_id(league)
         current_week = league.get("status", {}).get("currentMatchupPeriod")
         if current_week is None:
@@ -633,10 +641,11 @@ def compare_players(players: list[str | int], week: int | None = None) -> dict[s
         if not ids_:
             raise EspnError("No players could be resolved: " + "; ".join(u["error"] for u in unresolved))
         if week is None:
-            status = client.get("mStatus")
-            week = (status.get("status") or {}).get("currentMatchupPeriod")
+            # The NFL week (scoring period), not the fantasy matchup period: they differ once a
+            # league has had a multi-week matchup, e.g. two-week playoff rounds.
+            week = client.get("mStatus").get("scoringPeriodId")
             if week is None:
-                raise EspnError("ESPN response is missing status.currentMatchupPeriod.")
+                raise EspnError("ESPN response is missing scoringPeriodId.")
         league = client.get(
             "kona_playercard", "mTeam", "mStatus",
             fantasy_filter=player_card_filter(ids_, season=client.settings.season),

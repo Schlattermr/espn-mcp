@@ -33,6 +33,7 @@ from espn_mcp.shapes.matchup import (  # noqa: F401
     _shape_matchup_player,
     _shape_side,
     _side_score,
+    scoring_period_for_matchup,
     shape_matchup,
 )
 from espn_mcp.shapes.players import (  # noqa: F401

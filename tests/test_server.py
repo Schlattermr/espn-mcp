@@ -383,15 +383,16 @@ async def test_compare_players_default_week_reads_status_first(client, cached_in
     def respond(request):
         views = request.url.params.get_list("view")
         if views == ["mStatus"]:
-            return httpx.Response(200, json={"status": {"currentMatchupPeriod": 1}})
+            # Two-week playoff round: matchup period 15 spans NFL weeks 15-16 and we're in week 16.
+            return httpx.Response(200, json={"scoringPeriodId": 16, "status": {"currentMatchupPeriod": 15}})
         return httpx.Response(200, json=compare_json)
 
     route = respx.get(LEAGUE_URL).mock(side_effect=respond)
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_compare_players", {"players": [4242335, 4361370]})
-    assert result.data["week"] == 1
+    assert result.data["week"] == 16  # the NFL week, not the matchup period
     assert route.calls[0].request.url.params.get_list("view") == ["mStatus"]
-    assert route.calls[1].request.url.params["scoringPeriodId"] == "1"
+    assert route.calls[1].request.url.params["scoringPeriodId"] == "16"
 
 
 @respx.mock
@@ -745,3 +746,39 @@ async def test_save_settings_falls_back_to_file_and_says_so(league_json, isolate
         result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "4242"})
     assert result.data["ok"] is True and result.data["storage"] == "file"
     assert "owner-only config file" in result.data["storage_note"]
+
+
+@respx.mock
+async def test_get_matchup_multi_week_playoff_round_uses_mapped_nfl_week(client, matchup_json):
+    """Matchup period 2 spans NFL weeks 2-3: the roster request must use a week inside it."""
+    settings = {
+        "scoringPeriodId": 1,
+        "status": {"currentMatchupPeriod": 1},
+        "settings": {"scheduleSettings": {"matchupPeriods": {"1": [1], "2": [2, 3]}}},
+    }
+    matchup_json["schedule"][1]["home"]["teamId"] = 12
+
+    def respond(request):
+        if request.url.params.get_list("view") == ["mSettings"]:
+            return httpx.Response(200, json=settings)
+        return httpx.Response(200, json=matchup_json)
+
+    route = respx.get(LEAGUE_URL).mock(side_effect=respond)
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_matchup", {"week": 2})
+    assert route.calls[0].request.url.params.get_list("view") == ["mSettings"]
+    assert route.calls.last.request.url.params["scoringPeriodId"] == "2"  # first week of a future matchup
+    assert result.data["week"] == 2
+
+
+def test_scoring_period_for_matchup():
+    from espn_mcp.shapes import scoring_period_for_matchup
+
+    league = {"scoringPeriodId": 16, "settings": {"scheduleSettings": {"matchupPeriods": {
+        "14": [14], "15": [15, 16], "16": [17, 18]}}}}
+    assert scoring_period_for_matchup(league, 15) == 16  # current week inside the matchup
+    assert scoring_period_for_matchup(league, 14) == 14  # past
+    assert scoring_period_for_matchup(league, 16) == 17  # future: its first week
+    league["scoringPeriodId"] = 18
+    assert scoring_period_for_matchup(league, 15) == 16  # past multi-week matchup: its last week
+    assert scoring_period_for_matchup({}, 7) == 7  # no map: matchup period == NFL week

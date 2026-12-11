@@ -110,3 +110,11 @@ def test_history_window_starts_at_each_genders_first_year(monkeypatch):
     seen.clear()
     bracket.load_history(None, "women", 2026, 25)
     assert min(seen) == 2003 and len(seen) == 22
+
+
+def test_compact_game_tolerates_unfilled_game():
+    from espn_mcp.bracket import _compact_game
+
+    for teams in ([], [{"team_id": "1", "seed": 1}]):
+        out = _compact_game({"event_id": "9", "teams": teams}, {}, {})
+        assert "seed_matchup_history" not in out

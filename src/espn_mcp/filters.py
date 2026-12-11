@@ -21,9 +21,13 @@ class FilterError(ValueError):
     """A tool argument could not be turned into a valid ESPN filter."""
 
 
+_POSITION_ALIASES = {"DST": "D_ST", "DEF": "D_ST", "D": "D_ST", "PK": "K"}
+
+
 def normalize_position(position: str) -> str:
-    """Canonical position key: upper-case, with ``D/ST`` accepted as ``D_ST``."""
-    return position.upper().replace("/", "_")
+    """Canonical position key: upper-case, with ``D/ST`` (also DST/DEF) accepted as ``D_ST``."""
+    key = position.strip().upper().replace("/", "_")
+    return _POSITION_ALIASES.get(key, key)
 
 
 def free_agent_filter(

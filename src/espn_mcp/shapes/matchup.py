@@ -56,6 +56,26 @@ def _shape_side(side: dict[str, Any], league: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def scoring_period_for_matchup(league: dict[str, Any], matchup_period: int) -> int:
+    """The NFL week (scoring period) to show for fantasy ``matchup_period``.
+
+    Matchup periods and NFL weeks differ once a league has a multi-week matchup (commonly
+    two-week playoff rounds), so ESPN's ``scheduleSettings.matchupPeriods`` map is used:
+    the league's current NFL week if it falls inside the matchup, else the matchup's last
+    week (past matchup) or first week (future matchup). Without the map, the two are equal.
+    """
+    periods_map = ((league.get("settings") or {}).get("scheduleSettings") or {}).get("matchupPeriods") or {}
+    weeks = sorted(int(w) for w in periods_map.get(str(matchup_period)) or [] if str(w).lstrip("-").isdigit())
+    if not weeks:
+        return matchup_period
+    current = league.get("scoringPeriodId")
+    if current in weeks:
+        return current
+    if isinstance(current, int) and weeks[-1] < current:
+        return weeks[-1]
+    return weeks[0]
+
+
 def _matchup_status(game: dict[str, Any]) -> str:
     if game.get("winner") in ("HOME", "AWAY", "TIE"):
         return "FINAL"
@@ -68,14 +88,15 @@ def shape_matchup(game: dict[str, Any], league: dict[str, Any], my_team_id: int)
     """Shape one schedule game from the perspective of ``my_team_id``.
 
     Side-level ``score``/``projected`` are ESPN's matchup-period totals; roster
-    rows come from ``rosterForCurrentScoringPeriod`` and cover the current NFL
-    week only (identical for 1-week matchup periods, which is all we support).
+    rows come from ``rosterForCurrentScoringPeriod`` and cover one NFL week only
+    (``scoring_period``; identical to the matchup for 1-week matchup periods).
     """
     home, away = game.get("home", {}), game.get("away", {})
     is_home = home.get("teamId") == my_team_id
     mine, theirs = (home, away) if is_home else (away, home)
     return {
         "week": game.get("matchupPeriodId"),
+        "scoring_period": league.get("scoringPeriodId"),
         "status": _matchup_status(game),
         "is_home": is_home,
         "my_team": _shape_side(mine, league),

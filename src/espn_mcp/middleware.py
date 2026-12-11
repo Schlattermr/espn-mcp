@@ -30,12 +30,23 @@ class SafeOutputMiddleware(Middleware):
         return _clean_result(result)
 
 
+def _redact_values(obj: Any) -> Any:
+    """Apply :func:`redact` to every string value, so JSON results get the same scrubbing as plain text."""
+    if isinstance(obj, str):
+        return redact(obj)
+    if isinstance(obj, dict):
+        return {k: _redact_values(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_redact_values(v) for v in obj]
+    return obj
+
+
 def _clean_text_block(text: str) -> str:
     try:
         parsed = json.loads(text)
     except ValueError:
         return clean_text(redact(text), MAX_TEXT_CHARS)
-    cleaned = json.dumps(sanitize(parsed), ensure_ascii=False, separators=(",", ":"))
+    cleaned = json.dumps(sanitize(_redact_values(parsed)), ensure_ascii=False, separators=(",", ":"))
     return cleaned if len(cleaned) <= MAX_TEXT_CHARS else cleaned[:MAX_TEXT_CHARS] + "…[truncated]"
 
 
@@ -45,5 +56,7 @@ def _clean_result(result: ToolResult) -> ToolResult:
         if isinstance(block, TextContent):
             block = block.model_copy(update={"text": _clean_text_block(block.text)})
         content.append(block)
-    structured = sanitize(result.structured_content) if result.structured_content is not None else None
+    structured = (
+        sanitize(_redact_values(result.structured_content)) if result.structured_content is not None else None
+    )
     return ToolResult(content=content or None, structured_content=structured, meta=result.meta, is_error=result.is_error)
