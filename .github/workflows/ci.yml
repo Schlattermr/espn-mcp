@@ -11,14 +11,22 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces a run that is still waiting.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # Windows too: settings/keychain file handling differs there (most users run Claude Desktop on it).
+    # macOS runs in ci-macos.yml: GitHub's Mac runners are scarce, and a job waiting for one held this
+    # whole run open.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,6 +40,7 @@ jobs:
   audit:
     # Known-vulnerability check of exactly what ships (the locked runtime dependencies).
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
