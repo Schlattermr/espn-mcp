@@ -87,6 +87,13 @@ have it); for "X or Y?" call fantasy_compare_players with all names at once. Use
 fantasy_get_standings for records, rankings, the playoff picture, or waiver order;
 fantasy_get_team for another manager's roster (get_standings lists team ids).
 
+TREND ANALYSIS: for "who should I start / pick up / trade for?" questions call
+fantasy_analyze_roster (season + last-year trends, hot/cold, floor/ceiling, bench swaps),
+fantasy_find_upgrades (free agents ranked against your weakest player at each position)
+and fantasy_trade_targets (mutually beneficial 1-for-1 ideas from positional needs and
+surplus). Explain the numbers behind each recommendation, say when the sample is small,
+and remember outlook_score is a transparent heuristic, not a prediction or a trade value.
+
 For start/sit or "set my lineup", call fantasy_get_projections (pass next week's number
 once this week's games have started) and present its changes; it already applies this
 league's lineup slots. Call fantasy_get_league_settings before pickup or trade advice so
@@ -636,9 +643,11 @@ def compare_players(players: list[str | int], week: int | None = None) -> dict[s
         raise ToolError(str(e)) from e
 
 
+from espn_mcp.fantasy_analysis_tools import register as _register_fantasy_analysis  # noqa: E402
 from espn_mcp.public_tools import register as _register_public  # noqa: E402
 
 _register_public(mcp)
+_register_fantasy_analysis(mcp, _get_client, _get_pro_schedules)
 
 
 def main() -> None:

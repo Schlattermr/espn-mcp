@@ -523,6 +523,7 @@ async def test_all_tools_registered(client):
         "espn_game", "espn_list_leagues", "espn_ncaa_tournament", "espn_news", "espn_rankings",
         "espn_scoreboard", "espn_standings", "espn_team", "espn_team_schedule", "espn_teams",
         "espn_team_stats", "espn_bracket_analysis",
+        "fantasy_analyze_roster", "fantasy_find_upgrades", "fantasy_trade_targets",
     ])
 
 

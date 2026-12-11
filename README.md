@@ -148,6 +148,13 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes.
 - `fantasy_get_free_agents` — available players by position, sorted by % rostered or projection.
 - `fantasy_get_transactions` — adds, drops, trades, waiver claims (pending included).
+- `fantasy_analyze_roster` — **trend analysis**: every player on your roster with season avg, median,
+  floor/ceiling, last-3/last-5 form, hot/cold and boom/bust signals, year-over-year change vs last
+  season, ESPN's weekly projection, and bench-vs-starter swap suggestions.
+- `fantasy_find_upgrades` — free agents/waivers ranked by how much they'd improve on your weakest
+  player at that position (same trend numbers), with pickup status.
+- `fantasy_trade_targets` — mutually beneficial 1-for-1 trade ideas from league-wide positional needs
+  and surplus (ranked by projected outlook, not market value; FLEX slots aren't modeled).
 - `fantasy_get_player` — one player's full profile (interactive card in clients that support MCP Apps).
 - `fantasy_compare_players` — 2–6 players side by side.
 
