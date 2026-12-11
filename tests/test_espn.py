@@ -25,7 +25,7 @@ def test_get_sends_cookies_and_repeated_views(settings, league_json):
     assert req.url.params.get_list("view") == ["mTeam", "mRoster"]
     cookie = req.headers["cookie"]
     assert "espn_s2=s2-cookie" in cookie
-    assert "SWID={ABC-123}" in cookie
+    assert "SWID={ABCDEF12-3456-7890-ABCD-EF1234567890}" in cookie
     assert "x-fantasy-filter" not in req.headers
 
 
@@ -46,7 +46,7 @@ def test_auth_status_raises_auth_error(settings, status):
     with pytest.raises(EspnAuthError, match="cookies") as exc:
         EspnClient(settings).get("mTeam")
     assert "s2-cookie" not in str(exc.value)
-    assert "ABC-123" not in str(exc.value)
+    assert "ABCDEF12-3456-7890-ABCD-EF1234567890" not in str(exc.value)
 
 
 @respx.mock
@@ -57,7 +57,7 @@ def test_html_body_raises_auth_error(settings):
     with pytest.raises(EspnAuthError, match="cookies") as exc:
         EspnClient(settings).get("mTeam")
     assert "s2-cookie" not in str(exc.value)
-    assert "ABC-123" not in str(exc.value)
+    assert "ABCDEF12-3456-7890-ABCD-EF1234567890" not in str(exc.value)
 
 
 @respx.mock
@@ -66,7 +66,7 @@ def test_404_raises_not_found(settings):
     with pytest.raises(EspnNotFoundError, match="4242") as exc:
         EspnClient(settings).get("mTeam")
     assert "s2-cookie" not in str(exc.value)
-    assert "ABC-123" not in str(exc.value)
+    assert "ABCDEF12-3456-7890-ABCD-EF1234567890" not in str(exc.value)
 
 
 @respx.mock
@@ -77,7 +77,7 @@ def test_other_status_raises_espn_error(settings):
     assert "boom" in str(exc.value)
     assert not isinstance(exc.value, (EspnAuthError, EspnNotFoundError))
     assert "s2-cookie" not in str(exc.value)
-    assert "ABC-123" not in str(exc.value)
+    assert "ABCDEF12-3456-7890-ABCD-EF1234567890" not in str(exc.value)
 
 
 @respx.mock

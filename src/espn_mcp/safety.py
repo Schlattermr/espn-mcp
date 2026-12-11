@@ -16,6 +16,7 @@ import unicodedata
 from typing import Any
 
 MAX_STR = 4000
+MAX_KEY = 200
 MAX_DEPTH = 24
 
 # Format characters (zero-width, bidi overrides, Unicode "tag" characters used for ASCII
@@ -36,16 +37,30 @@ def clean_text(value: str, max_len: int = MAX_STR) -> str:
 
 
 def sanitize(obj: Any, *, max_len: int = MAX_STR, _depth: int = 0) -> Any:
-    """Recursively clean every string *value* (keys are ours, not ESPN's)."""
+    """Recursively clean every string, keys included (some keys are ESPN labels, e.g. box-score stats)."""
     if _depth > MAX_DEPTH:
         return None
     if isinstance(obj, str):
         return clean_text(obj, max_len)
     if isinstance(obj, dict):
-        return {k: sanitize(v, max_len=max_len, _depth=_depth + 1) for k, v in obj.items()}
+        return {
+            (clean_text(k, MAX_KEY) if isinstance(k, str) else k): sanitize(v, max_len=max_len, _depth=_depth + 1)
+            for k, v in obj.items()
+        }
     if isinstance(obj, (list, tuple)):
         return [sanitize(v, max_len=max_len, _depth=_depth + 1) for v in obj]
     return obj
+
+
+def no_template(value: Any) -> Any:
+    """Make third-party text inert in Prefab cards, which evaluate ``{{ ... }}`` in any string."""
+    if isinstance(value, str):
+        return value.replace("{{", "{ {").replace("}}", "} }")
+    if isinstance(value, dict):
+        return {k: no_template(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [no_template(v) for v in value]
+    return value
 
 
 # --- secrets -------------------------------------------------------------------

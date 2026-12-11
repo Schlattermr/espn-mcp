@@ -8,7 +8,7 @@ from espn_mcp.config import ConfigError, Settings, load_settings
 
 REQUIRED = {
     "ESPN_S2": "s2-cookie",
-    "ESPN_SWID": "{ABC-123}",
+    "ESPN_SWID": "{ABCDEF12-3456-7890-ABCD-EF1234567890}",
     "ESPN_LEAGUE_ID": "4242",
 }
 
@@ -26,7 +26,7 @@ def test_loads_required_and_defaults_season(monkeypatch):
     s = load_settings(load_dotenv_file=False)
     assert s == Settings(
         espn_s2="s2-cookie",
-        swid="{ABC-123}",
+        swid="{ABCDEF12-3456-7890-ABCD-EF1234567890}",
         league_id=4242,
         season=dt.date.today().year,
         team_id=None,
@@ -60,7 +60,7 @@ def test_repr_hides_secrets(monkeypatch):
     _set(monkeypatch)
     r = repr(load_settings(load_dotenv_file=False))
     assert "s2-cookie" not in r
-    assert "ABC-123" not in r
+    assert "ABCDEF12-3456-7890-ABCD-EF1234567890" not in r
 
 
 def test_missing_required_points_at_desktop_and_env(monkeypatch):
@@ -106,7 +106,7 @@ def test_saved_file_overrides_env(monkeypatch):
     s = load_settings(load_dotenv_file=False)
     assert s.espn_s2 == "file-s2"
     assert s.league_id == 99
-    assert s.swid == "{ABC-123}"  # not in the file, so env still supplies it
+    assert s.swid == "{ABCDEF12-3456-7890-ABCD-EF1234567890}"  # not in the file, so env still supplies it
 
 
 def test_saved_file_alone_is_enough(monkeypatch):

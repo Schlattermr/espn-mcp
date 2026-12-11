@@ -293,7 +293,7 @@ async def test_get_projections_tool(client, cached_schedules, roster_settings_js
         if "mTeam" in views:
             league = {
                 **league,
-                "teams": [{**t, "owners": ["{ABC-123}"]} for t in league["teams"]],
+                "teams": [{**t, "owners": ["{ABCDEF12-3456-7890-ABCD-EF1234567890}"]} for t in league["teams"]],
             }
         return httpx.Response(200, json=league)
 
@@ -321,7 +321,7 @@ async def test_get_projections_defaults_to_current_week(client, cached_schedules
         if "mTeam" in views:
             league = {
                 **league,
-                "teams": [{**t, "owners": ["{ABC-123}"]} for t in league["teams"]],
+                "teams": [{**t, "owners": ["{ABCDEF12-3456-7890-ABCD-EF1234567890}"]} for t in league["teams"]],
             }
         return httpx.Response(200, json=league)
 
@@ -436,7 +436,7 @@ async def test_get_projections_fetches_and_caches_schedules(client, roster_setti
         if "mTeam" in views:
             league = {
                 **league,
-                "teams": [{**t, "owners": ["{ABC-123}"]} for t in league["teams"]],
+                "teams": [{**t, "owners": ["{ABCDEF12-3456-7890-ABCD-EF1234567890}"]} for t in league["teams"]],
             }
         return httpx.Response(200, json=league)
 
@@ -564,7 +564,7 @@ async def test_save_settings_writes_file_and_verifies(league_json, isolated_conf
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "fantasy_save_settings", {"espn_s2": " s2-cookie ", "swid": "{ABC-123}", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": " s2-cookie ", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "4242"}
         )
     assert result.data["ok"] is True and result.data["storage"] == "keychain"
     assert (result.data["league_name"], result.data["team_name"], result.data["season"]) == ("Test League", "My Squad", 2026)
@@ -582,7 +582,7 @@ async def test_save_settings_reports_bad_cookies_and_saves_nothing(isolated_conf
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(401))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "fantasy_save_settings", {"espn_s2": "bad", "swid": "{ABC-123}", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": "bad", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "4242"}
         )
     assert result.data["ok"] is False
     assert "cookies" in result.data["error"]
@@ -592,7 +592,7 @@ async def test_save_settings_reports_bad_cookies_and_saves_nothing(isolated_conf
 async def test_save_settings_rejects_swid_without_braces(isolated_config_path):
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "fantasy_save_settings", {"espn_s2": "s2", "swid": "ABC-123", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": "s2", "swid": "ABCDEF12-3456-7890-ABCD-EF1234567890", "league_id": "4242"}
         )
     assert result.data["ok"] is False
     assert "curly braces" in result.data["error"]
@@ -602,7 +602,7 @@ async def test_save_settings_rejects_swid_without_braces(isolated_config_path):
 async def test_save_settings_rejects_non_numeric_league_id(isolated_config_path):
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "abc"}
+            "fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "abc"}
         )
     assert result.data["ok"] is False
     assert "League ID" in result.data["error"]
@@ -622,7 +622,7 @@ async def test_save_settings_accepts_numeric_league_id(league_json, isolated_con
     monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": 4242})
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": 4242})
     assert result.data["ok"] is True
     assert json.loads(isolated_config_path.read_text())["ESPN_LEAGUE_ID"] == "4242"
 
@@ -728,7 +728,7 @@ async def test_save_settings_strict_keychain_mode_reports_error_and_saves_nothin
     keyring.set_keyring(fail.Keyring())
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "4242"})
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "4242"})
     assert result.data["ok"] is False and "keychain" in result.data["error"]
     assert not isolated_config_path.exists()
 
@@ -743,7 +743,7 @@ async def test_save_settings_falls_back_to_file_and_says_so(league_json, isolate
     keyring.set_keyring(fail.Keyring())
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "4242"})
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "4242"})
     assert result.data["ok"] is True and result.data["storage"] == "file"
     assert "owner-only config file" in result.data["storage_note"]
 

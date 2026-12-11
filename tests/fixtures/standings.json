@@ -14,7 +14,7 @@
   },
   "members": [
     {
-      "id": "{ABC-123}",
+      "id": "{ABCDEF12-3456-7890-ABCD-EF1234567890}",
       "displayName": "espnfan1",
       "firstName": "Alex",
       "lastName": "Owner"
@@ -36,7 +36,7 @@
       "name": "My Standings Team",
       "abbrev": "MST",
       "owners": [
-        "{ABC-123}"
+        "{ABCDEF12-3456-7890-ABCD-EF1234567890}"
       ],
       "playoffSeed": 1,
       "record": {

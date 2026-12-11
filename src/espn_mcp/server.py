@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -16,6 +17,7 @@ from mcp.types import ToolAnnotations
 from espn_mcp import settings_store
 from espn_mcp.settings_store import StorageError
 from espn_mcp.middleware import SafeOutputMiddleware
+from espn_mcp.safety import no_template
 from espn_mcp.cards import player_card, setup_card
 from espn_mcp.config import ConfigError, candidate_settings, load_settings
 from espn_mcp.espn import EspnClient, EspnError
@@ -230,6 +232,11 @@ _STORAGE_NOTES = {
     "none": "",
 }
 
+# What a cookie value may contain (RFC 6265 cookie-octets); anything else could smuggle extra
+# cookies or break the Cookie header.
+_COOKIE_VALUE = re.compile(r"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]{1,4096}")
+_SWID = re.compile(r"\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}")
+
 # App-only: the setup card calls this directly, so the cookies go from the card to this
 # process without ever passing through the model or the chat transcript.
 @mcp.tool(
@@ -248,15 +255,19 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
     espn_s2, swid, league_id = espn_s2.strip(), swid.strip(), str(league_id).strip()
     if not espn_s2:
         return {"ok": False, "error": "espn_s2 is empty."}
+    if not _COOKIE_VALUE.fullmatch(espn_s2):
+        return {"ok": False, "error": "espn_s2 contains characters a cookie value can't have (spaces, quotes, ';' or ','). Copy just the Value cell."}
     if not (swid.startswith("{") and swid.endswith("}")):
         return {"ok": False, "error": "SWID must include the curly braces, e.g. {1234ABCD-...}."}
+    if not _SWID.fullmatch(swid):
+        return {"ok": False, "error": "SWID should look like {1234ABCD-1234-ABCD-1234-1234ABCD5678}."}
     if not league_id.isdecimal():
         return {"ok": False, "error": f"League ID must be a number, got {league_id!r}."}
     # Verify against ESPN first; only a working credential set is written to disk.
     try:
         who = _lookup_whoami(EspnClient(candidate_settings(espn_s2, swid, int(league_id))))
     except (EspnError, ConfigError) as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": no_template(str(e))}
     try:
         saved = settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
     except (StorageError, OSError) as e:
@@ -264,8 +275,8 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
     _reset_client()
     return {
         "ok": True,
-        "league_name": who["league_name"],
-        "team_name": who["team_name"],
+        "league_name": no_template(who["league_name"]),  # shown in the card, which evaluates {{ }}
+        "team_name": no_template(who["team_name"]),
         "season": who["season"],
         "storage": saved.storage,
         "storage_note": _STORAGE_NOTES[saved.storage],

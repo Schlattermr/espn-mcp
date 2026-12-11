@@ -131,7 +131,7 @@ def _read_file() -> dict[str, str]:
 def _write_file(values: dict[str, str]) -> Path:
     """Atomically replace the config file; the temp file is owner-only from the moment it exists."""
     path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload = json.dumps(values, indent=2)  # serialize first so a bad value can't corrupt anything
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")  # mkstemp => mode 0600
     try:

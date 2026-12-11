@@ -6,7 +6,7 @@
   },
   "members": [
     {
-      "id": "{ABC-123}",
+      "id": "{ABCDEF12-3456-7890-ABCD-EF1234567890}",
       "displayName": "espnfan1",
       "firstName": "Alex",
       "lastName": "Owner"
@@ -22,7 +22,7 @@
       "name": "My Squad",
       "abbrev": "MYS",
       "owners": [
-        "{abc-123}"
+        "{abcdef12-3456-7890-abcd-ef1234567890}"
       ],
       "record": {
         "overall": {

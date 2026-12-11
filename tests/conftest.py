@@ -21,7 +21,7 @@ SEASON_URL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/20
 def settings() -> Settings:
     return Settings(
         espn_s2="s2-cookie",
-        swid="{ABC-123}",
+        swid="{ABCDEF12-3456-7890-ABCD-EF1234567890}",
         league_id=4242,
         season=2026,
         team_id=None,

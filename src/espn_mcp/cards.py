@@ -38,6 +38,8 @@ from prefab_ui.components import (
 from prefab_ui.components.charts import ChartSeries, LineChart
 from prefab_ui.rx import RESULT
 
+from espn_mcp.safety import no_template
+
 Stats = dict[str, int | float]
 
 
@@ -213,6 +215,7 @@ def _table_rows(profile: dict[str, Any]) -> list[dict[str, Any]]:
 
 def player_card(profile: dict[str, Any]) -> PrefabApp:
     """Build the Prefab card for a ``get_player`` profile. Never raises on sparse input."""
+    profile = no_template(profile)  # ESPN text (names, outlook) must render as text, not as templates
     name = profile.get("name") or "Unknown player"
     position, team = profile.get("position"), profile.get("pro_team")
     season = profile.get("season") or {}

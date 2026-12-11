@@ -73,8 +73,8 @@ def headshot_url(player_id: int | None, position: str | None, pro_team: str | No
         if pro_team and pro_team != "FA" and not pro_team.startswith("UNKNOWN_"):
             return TEAM_LOGO_URL.format(team=pro_team.lower())
         return None
-    if player_id is None:
-        return None
+    if not isinstance(player_id, int) or isinstance(player_id, bool):
+        return None  # only ever build a CDN URL from a numeric id
     return HEADSHOT_URL.format(player_id=player_id)
 
 

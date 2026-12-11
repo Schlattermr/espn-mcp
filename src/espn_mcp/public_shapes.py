@@ -6,6 +6,7 @@ seasons, and a missing field must never crash a tool.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,16 +25,30 @@ def _l(x: Any) -> list[Any]:
     return x if isinstance(x, list) else []
 
 
+_URL_CHARS = re.compile(r"[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
 def safe_url(url: Any) -> str | None:
-    """Only pass through https links on ESPN domains."""
-    if not isinstance(url, str):
+    """Only pass through plain https links on ESPN domains.
+
+    Strict on purpose: browsers "repair" URLs that Python parses differently (a backslash becomes a
+    slash, so ``https://evil.com\\.espn.com`` opens evil.com), so anything outside plain URL
+    characters, any userinfo and any non-default port is refused rather than interpreted.
+    """
+    if not isinstance(url, str) or len(url) > 2048 or not _URL_CHARS.fullmatch(url):
         return None
     try:
         parts = urlsplit(url)
+        port = parts.port
     except ValueError:
         return None
     host = parts.hostname or ""
-    if parts.scheme == "https" and (host == "espn.com" or host.endswith((".espn.com", ".espncdn.com"))):
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
+        return None
+    if not _HOST.fullmatch(host) or parts.netloc.lower() not in (host, f"{host}:443"):
+        return None
+    if host == "espn.com" or host.endswith((".espn.com", ".espncdn.com")):
         return url
     return None
 

@@ -93,3 +93,57 @@ def test_middleware_redacts_secrets_inside_json_results():
     assert "SECRETCOOKIEVALUE123" not in result.content[0].text
     assert _json.loads(result.content[0].text)["error"].endswith("[redacted]")
     assert "SECRETCOOKIEVALUE123" not in _json.dumps(result.structured_content)
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("url", [
+    "https://evil.com\\.espn.com/x",          # browsers turn \ into / -> evil.com
+    "https://evil.com\\@www.espn.com/",
+    "https://user:pw@www.espn.com/",
+    "https://www.espn.com:8443/x",
+    "https://www.espn.com/a b",
+    "http://www.espn.com/x",
+    "javascript:alert(1)//.espn.com",
+    "https://www.espn.com.evil.com/",
+])
+def test_safe_url_rejects_lookalikes(url):
+    from espn_mcp.public_shapes import safe_url
+
+    assert safe_url(url) is None
+
+
+def test_safe_url_keeps_real_espn_links():
+    from espn_mcp.public_shapes import safe_url
+
+    for url in ("https://www.espn.com/nfl/story/_/id/1/x?a=b#c", "https://a.espncdn.com/i/x.png", "https://espn.com/"):
+        assert safe_url(url) == url
+
+
+def test_sanitize_cleans_keys_too():
+    from espn_mcp.safety import sanitize
+
+    out = sanitize({"Yds​‮": "1"})
+    assert list(out) == ["Yds"]
+
+
+def test_player_card_renders_espn_text_inertly():
+    from espn_mcp.cards import player_card
+
+    card = player_card({"name": "{{ $error }}", "outlook": "Hi {{ result }}", "game_log": []})
+    dumped = str(card.to_json() if hasattr(card, "to_json") else card)
+    assert "{{ $error }}" not in dumped and "{{ result }}" not in dumped
+
+
+@_pytest.mark.parametrize("s2,swid,msg", [
+    ("abc;SWID=x", "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "espn_s2"),
+    ("abc def", "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "espn_s2"),
+    ("abc", "{not-a-guid}", "SWID should look like"),
+])
+def test_save_settings_rejects_malformed_cookies(s2, swid, msg):
+    from espn_mcp.server import save_settings
+
+    fn = getattr(save_settings, "fn", save_settings)
+    result = fn(espn_s2=s2, swid=swid, league_id="1")
+    assert result["ok"] is False and msg in result["error"]

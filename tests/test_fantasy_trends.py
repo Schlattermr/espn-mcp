@@ -139,7 +139,7 @@ def _league():
         "scoringPeriodId": WEEK, "seasonId": SEASON,
         "settings": {"rosterSettings": {"lineupSlotCounts": {"2": 1, "4": 1, "20": 3, "21": 1}}},
         "teams": [
-            {"id": 1, "name": "Me", "abbrev": "ME", "owners": ["{ABC-123}"], "roster": {"entries": entries([(1, 2), (2, 4), (3, 20)])}},
+            {"id": 1, "name": "Me", "abbrev": "ME", "owners": ["{ABCDEF12-3456-7890-ABCD-EF1234567890}"], "roster": {"entries": entries([(1, 2), (2, 4), (3, 20)])}},
             {"id": 2, "name": "Them", "abbrev": "THM", "owners": ["{OTHER}"], "roster": {"entries": entries([(11, 2), (12, 20), (13, 4)])}},
         ],
     }
