@@ -66,11 +66,29 @@ your browser uses. They are private — do not share them.
 Open your league on fantasy.espn.com. The number after `leagueId=` in the
 address bar is your League ID.
 
-### Prefer not to type cookies in chat?
+### Where your cookies are stored
 
-Enter them in **Settings → Extensions → ESPN Sports & Fantasy** instead;
-Claude Desktop keeps them in your keychain. Values saved from the chat card
-take precedence over the settings form.
+When you use the in-chat setup card, the cookies go from the card straight to this server (never
+through the model) and are verified against ESPN **before** anything is saved. They are then stored in
+your operating system's credential vault — macOS Keychain, Windows Credential Locker, or a Linux
+Secret Service (GNOME Keyring / KWallet) — and only non-secret settings (league ID, season) go in the
+config file. macOS may ask you to allow access to the keychain the first time.
+
+If your machine has no usable keychain (for example a headless Linux box), the cookies are saved in an
+owner-only config file instead, and the card tells you which one was used. Existing plaintext installs
+are migrated into the keychain automatically on the next launch (only after the keychain copy has been
+read back and verified).
+
+Advanced: set `ESPN_MCP_STORAGE=file` to never touch the keychain, or `ESPN_MCP_STORAGE=keychain` to
+refuse any fallback. Two maintenance commands (they never print your cookies):
+
+```bash
+uv run espn-mcp status               # where the cookies are stored
+uv run espn-mcp forget-credentials   # delete them from the keychain and the file
+```
+
+You can also enter them in **Settings → Extensions → ESPN Sports & Fantasy** instead; Claude Desktop keeps
+those in your keychain too. Values saved from the chat card take precedence over the settings form.
 
 ### When cookies expire
 
@@ -106,7 +124,7 @@ uv sync
 ```
 
 If you also use Claude Desktop, values saved from the in-chat setup card
-(`~/Library/Application Support/espn-mcp/config.json` on macOS,
+(non-secret settings only, e.g. `~/Library/Application Support/espn-mcp/config.json` on macOS,
 `~/.config/espn-mcp/config.json` on Linux, `%LOCALAPPDATA%\espn-mcp\config.json`
 on Windows) take precedence over `.env`.
 

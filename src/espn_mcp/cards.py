@@ -304,8 +304,8 @@ def setup_card(current: dict[str, Any]) -> PrefabApp:
                 CardTitle(content="Connect your ESPN league")
                 CardDescription(
                     content="ESPN has no public API, so Claude signs in with the two cookies your "
-                    "browser uses. Claude saves them in a config file on this computer and uses "
-                    "them only to sign in to ESPN."
+                    "browser uses. They are saved in this computer's secure keychain (or, if there "
+                    "isn't one, an owner-only file) and used only to sign in to ESPN."
                 )
             with CardContent():
                 with Column(gap=4):
@@ -344,7 +344,7 @@ def setup_card(current: dict[str, Any]) -> PrefabApp:
                     with If("result.ok"):
                         with Alert(variant="success"):
                             AlertDescription(
-                                content="Connected — {{ result.team_name }} in {{ result.league_name }} ({{ result.season }})."
+                                content="Connected — {{ result.team_name }} in {{ result.league_name }} ({{ result.season }}). {{ result.storage_note }}"
                             )
                     with If("result.error"):
                         with Alert(variant="destructive"):

@@ -14,6 +14,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import ToolAnnotations
 
 from espn_mcp import settings_store
+from espn_mcp.settings_store import StorageError
 from espn_mcp.middleware import SafeOutputMiddleware
 from espn_mcp.cards import player_card, setup_card
 from espn_mcp.config import ConfigError, candidate_settings, load_settings
@@ -222,6 +223,12 @@ def setup() -> ToolResult:
     )
 
 
+_STORAGE_NOTES = {
+    "keychain": "Your cookies are stored in this computer's secure keychain.",
+    "file": "No system keychain was available, so your cookies are stored in an owner-only config file.",
+    "none": "",
+}
+
 # App-only: the setup card calls this directly, so the cookies go from the card to this
 # process without ever passing through the model or the chat transcript.
 @mcp.tool(
@@ -249,13 +256,18 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
         who = _lookup_whoami(EspnClient(candidate_settings(espn_s2, swid, int(league_id))))
     except (EspnError, ConfigError) as e:
         return {"ok": False, "error": str(e)}
-    settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
+    try:
+        saved = settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
+    except (StorageError, OSError) as e:
+        return {"ok": False, "error": str(e) if isinstance(e, StorageError) else "Couldn't write the settings file."}
     _reset_client()
     return {
         "ok": True,
         "league_name": who["league_name"],
         "team_name": who["team_name"],
         "season": who["season"],
+        "storage": saved.storage,
+        "storage_note": _STORAGE_NOTES[saved.storage],
     }
 
 
@@ -650,7 +662,25 @@ _register_public(mcp)
 _register_fantasy_analysis(mcp, _get_client, _get_pro_schedules)
 
 
+def _cli(argv: list[str]) -> bool:
+    """Tiny maintenance commands; returns True if one was handled (never prints secret values)."""
+    if len(argv) != 2 or argv[1] not in ("status", "forget-credentials"):
+        return False
+    if argv[1] == "status":
+        info = settings_store.storage_status()
+        print(f"Cookies stored in: {info['secrets']} (mode: {info['mode']}); other settings: {info['config_file']}")
+    else:
+        result = settings_store.clear_secrets()
+        failed = [k for k, ok in result.items() if not ok]
+        print("Removed saved ESPN cookies." if not failed else f"Could not remove: {', '.join(failed)} (remove them in your keychain app).")
+    return True
+
+
 def main() -> None:
+    import sys
+
+    if _cli(sys.argv):
+        return
     mcp.run()
 
 

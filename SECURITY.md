@@ -13,7 +13,7 @@ tested in `tests/test_security.py`, `tests/test_http.py`, `tests/test_safety.py`
 | **No SSRF / path injection** | No tool takes a URL or host. `league` is looked up in a fixed catalog; team/event ids, dates, seasons, groups and limits are validated by regex/range *before* they are placed in a URL, and path parts are percent-encoded. |
 | **Credentials stay on the fantasy host** | Cookies are attached only for `lm-api-reads.fantasy.espn.com`; sending them to a public host raises an error. Redirects are never followed, so a redirect can't carry them elsewhere. Authenticated responses are never cached. |
 | **Credentials never pass through the model** | The setup card calls `fantasy_save_settings` directly; that tool is `visibility: ["app"]` (hidden from the model) and the server instructions forbid asking for or repeating cookies in chat. |
-| **Credentials at rest** | Credentials are verified against ESPN *before* anything is written to disk. Saved config is a per-user file with `0600` permissions (Windows: per-user `%LOCALAPPDATA%` ACL), or the Claude Desktop keychain via the extension settings, or `.env`. `Settings` hides cookies from `repr`. |
+| **Credentials at rest** | Credentials are verified against ESPN *before* anything is saved. The cookies are stored in the OS keychain (macOS Keychain / Windows Credential Locker / Linux Secret Service) via `keyring`; only non-secret settings live in `config.json`. Every keychain write is read back before anything is removed elsewhere, and the file is replaced atomically with `0600` permissions. With no usable keychain the cookies fall back to that owner-only file and the setup card says so (`ESPN_MCP_STORAGE=keychain` refuses the fallback). Old plaintext installs migrate automatically. `espn-mcp forget-credentials` deletes them everywhere. `Settings` hides cookies from `repr`. |
 | **Secrets scrubbed from output** | Known cookie values and `espn_s2=` / `SWID=` / `Cookie:` fragments are redacted from every error before it reaches the model. |
 | **Hostile ESPN text** | Team names, owner names, headlines and outlooks are written by third parties. All tool output passes through `SafeOutputMiddleware`, which removes control/zero-width/bidi/Unicode-tag characters and caps string and response length. Links in news are only passed through if they are https on `espn.com`/`espncdn.com`. |
 | **Bounded resource use** | 15 s timeout, up to 2 retries with backoff on 429/502/503/504, 12 MiB response cap (streamed), token-bucket rate limit (5 req/s, burst 10), short TTL cache for public data, validated `limit` maxima. |
@@ -29,7 +29,7 @@ tested in `tests/test_security.py`, `tests/test_http.py`, `tests/test_safety.py`
   without notice, and ESPN's terms apply to your use.
 - **Cookies are powerful.** `espn_s2` + `SWID` are a login session for your ESPN account.
   Treat them like a password: rotate them by logging out/in on ESPN if you think they leaked.
-  Anyone with access to your user account on the machine can read the saved config file.
+  On machines without a keychain the cookies sit in an owner-only file that anyone with access to your user account can read; a keychain also lets any program running as you ask for them (macOS prompts first).
 
 ## Reporting a vulnerability
 

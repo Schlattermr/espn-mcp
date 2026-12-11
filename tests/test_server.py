@@ -557,7 +557,7 @@ async def test_unconfigured_tool_points_at_setup(monkeypatch, no_client):
 
 
 @respx.mock
-async def test_save_settings_writes_file_and_verifies(league_json, isolated_config_path, monkeypatch, no_client):
+async def test_save_settings_writes_file_and_verifies(league_json, isolated_config_path, memory_keyring, monkeypatch, no_client):
     monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")  # LEAGUE_URL is the 2026 endpoint
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
@@ -565,9 +565,13 @@ async def test_save_settings_writes_file_and_verifies(league_json, isolated_conf
         result = await c.call_tool(
             "fantasy_save_settings", {"espn_s2": " s2-cookie ", "swid": "{ABC-123}", "league_id": "4242"}
         )
-    assert result.data == {"ok": True, "league_name": "Test League", "team_name": "My Squad", "season": 2026}
-    saved = json.loads(isolated_config_path.read_text())
-    assert saved == {"ESPN_S2": "s2-cookie", "ESPN_SWID": "{ABC-123}", "ESPN_LEAGUE_ID": "4242"}
+    assert result.data["ok"] is True and result.data["storage"] == "keychain"
+    assert (result.data["league_name"], result.data["team_name"], result.data["season"]) == ("Test League", "My Squad", 2026)
+    assert "keychain" in result.data["storage_note"]
+    # secrets live in the keychain; only non-secret settings are in the file
+    assert json.loads(isolated_config_path.read_text()) == {"ESPN_LEAGUE_ID": "4242"}
+    assert memory_keyring.store[("espn-mcp", "ESPN_S2")] == "s2-cookie"
+    assert "s2-cookie" not in isolated_config_path.read_text()
 
 
 @respx.mock
@@ -708,3 +712,36 @@ def test_player_and_schedule_caches_expire(monkeypatch):
     server._get_players_index(fake)
     assert len(calls) == 2
     server.set_players_index_for_tests(None)
+
+
+@respx.mock
+async def test_save_settings_strict_keychain_mode_reports_error_and_saves_nothing(
+    league_json, isolated_config_path, monkeypatch, no_client
+):
+    import keyring
+    from keyring.backends import fail
+
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setenv("ESPN_SEASON", "2026")
+    monkeypatch.setenv("ESPN_MCP_STORAGE", "keychain")
+    keyring.set_keyring(fail.Keyring())
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "4242"})
+    assert result.data["ok"] is False and "keychain" in result.data["error"]
+    assert not isolated_config_path.exists()
+
+
+@respx.mock
+async def test_save_settings_falls_back_to_file_and_says_so(league_json, isolated_config_path, monkeypatch, no_client):
+    import keyring
+    from keyring.backends import fail
+
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setenv("ESPN_SEASON", "2026")
+    keyring.set_keyring(fail.Keyring())
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "4242"})
+    assert result.data["ok"] is True and result.data["storage"] == "file"
+    assert "owner-only config file" in result.data["storage_note"]

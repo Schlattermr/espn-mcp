@@ -114,3 +114,38 @@ def _no_real_sleep(monkeypatch):
     from espn_mcp import http
 
     monkeypatch.setattr(http, "_sleep", lambda _s: None)
+
+
+class MemoryKeyring(__import__("keyring.backend", fromlist=["KeyringBackend"]).KeyringBackend):
+    """In-memory credential store so tests never touch a real OS keychain."""
+
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.store: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.store.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.store[(service, username)] = password
+
+    def delete_password(self, service, username):
+        from keyring.errors import PasswordDeleteError
+
+        if (service, username) not in self.store:
+            raise PasswordDeleteError("not found")
+        del self.store[(service, username)]
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring(monkeypatch):
+    import keyring
+
+    monkeypatch.delenv("ESPN_MCP_STORAGE", raising=False)
+    previous = keyring.get_keyring()
+    backend = MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(previous)
