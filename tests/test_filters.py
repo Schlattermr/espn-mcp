@@ -2,6 +2,7 @@ import pytest
 
 from espn_mcp.filters import (
     MAX_LIMIT,
+    PROJECTION_POOL,
     FilterError,
     POSITION_SLOTS,
     SORTS,
@@ -9,6 +10,7 @@ from espn_mcp.filters import (
     normalize_position,
     player_card_filter,
     player_ids_filter,
+    sort_by_projection,
 )
 
 STATUS = {"value": ["FREEAGENT", "WAIVERS"]}
@@ -41,14 +43,19 @@ def test_defense_accepts_slash_spelling_from_other_tools():
     assert out["players"]["filterSlotIds"] == {"value": [16]}
 
 
-def test_projected_sort_uses_season_stat_id():
+def test_projected_sort_pulls_the_most_rostered_pool():
     out = free_agent_filter(season=2026, position=None, limit=10, sort="projected")
-    assert out["players"]["sortAppliedStatTotal"] == {
-        "sortPriority": 1,
-        "sortAsc": False,
-        "value": "102026",
-    }
-    assert "sortPercOwned" not in out["players"]
+    assert out["players"]["limit"] == PROJECTION_POOL
+    assert out["players"]["sortPercOwned"] == {"sortPriority": 1, "sortAsc": False}
+    assert "sortAppliedStatTotal" not in out["players"]
+
+
+def test_sort_by_projection_orders_highest_first_and_missing_last():
+    def e(pid, proj):
+        stats = [] if proj is None else [{"seasonId": 2026, "statSourceId": 1, "scoringPeriodId": 0, "appliedTotal": proj}]
+        return {"id": pid, "player": {"stats": stats}}
+    ordered = sort_by_projection([e(1, 80.0), e(2, None), e(3, 230.0), e(4, 120.5)], 2026)
+    assert [x["id"] for x in ordered] == [3, 4, 1, 2]
 
 
 def test_invalid_position_lists_valid_values():

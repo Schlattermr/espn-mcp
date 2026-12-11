@@ -570,13 +570,15 @@ def test_shape_comparison_rows(compare_json, pro_schedules_json):
         "week": {"projected": 17.68, "opponent": "@KC", "kickoff": "2026-09-21T00:20:00Z"},
         "season": {"projected": 315.58, "points": 25.1, "positional_rank": 4, "games": 1, "avg": 25.1},
         "last_3": [25.1],
-        "last_season": {"points": 362.3, "games": 4, "avg": 90.58},
+        # The fixture's season-total line has no games-played stat, and last season's weekly log
+        # is partial, so no average is invented.
+        "last_season": {"points": 362.3, "games": None, "avg": None},
         "percent_owned": 99.9, "percent_change": 0.0,
     }
     rec = rows[1]
     assert rec["league_status"] == "FREEAGENT" and rec["owned_by"] is None
     assert rec["week"] == {"projected": 15.55, "opponent": "@BAL", "kickoff": "2026-09-20T17:00:00Z"}
-    assert rec["last_season"] == {"points": 268.0, "games": 2, "avg": 134.0}  # wk18 0.0 has no games-played stat
+    assert rec["last_season"] == {"points": 268.0, "games": None, "avg": None}
     assert rec["last_3"] == [28.2]
 
 
@@ -789,3 +791,40 @@ def test_shape_transactions_trade_decline_and_draft(transactions_json, players_i
     assert rows["t-decl"]["espn_type"] == "TRADE_DECLINE"
     assert rows["t-draft"]["type"] == "DRAFT"
     assert "A.J. Brown" in rows["t-draft"]["summary"]
+
+
+def test_shape_comparison_last_season_average_uses_season_total_games(compare_json, pro_schedules_json):
+    entry = next(p for p in compare_json["players"] if p["id"] == 4242335)
+    for st in entry["player"]["stats"]:
+        if st.get("seasonId") == 2025 and st.get("scoringPeriodId") == 0 and st.get("statSourceId") == 0:
+            st.setdefault("stats", {})["210"] = 17
+    row = shapes.shape_comparison([entry], compare_json, 2, pro_schedules_json)[0]
+    assert row["last_season"] == {"points": 362.3, "games": 17, "avg": 21.31}
+
+
+def test_accepted_trade_borrows_items_from_its_proposal():
+    proposal = {"id": "p1", "type": "TRADE_PROPOSAL", "status": "EXECUTED", "proposedDate": 1,
+                "items": [{"type": "TRADE", "playerId": 7, "fromTeamId": 1, "toTeamId": 2}]}
+    accept = {"id": "a1", "type": "TRADE_ACCEPT", "proposedDate": 2, "relatedTransactionId": "p1", "items": []}
+    out = shapes.shape_transactions({"transactions": [proposal, accept], "teams": []}, {}, limit=5)
+    first = out["transactions"][0]
+    assert first["id"] == "a1" and first["status"] == "ACCEPTED" and [i["player_id"] for i in first["items"]] == [7]
+
+
+def test_find_matchup_explains_a_season_that_is_over():
+    league = {"schedule": [{"matchupPeriodId": 14, "home": {"teamId": 1}, "away": {"teamId": 2}},
+                           {"matchupPeriodId": 15, "home": {"teamId": 3}, "away": {"teamId": 4}}]}
+    with pytest.raises(EspnError, match="out of the playoffs or has a playoff bye"):
+        shapes.find_matchup(league, 1, 15)
+    with pytest.raises(EspnError, match="schedule ends at week 15"):
+        shapes.find_matchup(league, 1, 17)
+
+
+def test_game_summary_reads_record_and_broadcast_from_the_header():
+    from espn_mcp import public_shapes
+    header = {"id": "9", "competitions": [{"date": "2026-12-11T01:15Z", "status": {"type": {"state": "post"}},
+              "broadcasts": [{"media": {"shortName": "Prime Video"}}],
+              "competitors": [{"homeAway": "home", "team": {"id": "17", "displayName": "Patriots"},
+                               "record": [{"type": "total", "summary": "7-6"}]}]}]}
+    game = public_shapes.shape_summary({"header": header}, "nfl")["game"]
+    assert game["teams"][0]["record"] == "7-6" and game["broadcasts"] == ["Prime Video"]

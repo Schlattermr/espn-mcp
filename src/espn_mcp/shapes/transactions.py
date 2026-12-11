@@ -21,13 +21,15 @@ TRADE_STATUS_BY_TYPE = {
     "TRADE_VETO": "VETOED",
     "TRADE_PROPOSAL": "PROPOSED",
 }
+# Used only when ESPN sends no status of its own for these types.
+TRADE_FALLBACK_STATUS = {"TRADE_ACCEPT": "ACCEPTED", "TRADE_UPHOLD": "EXECUTED"}
 
 
 def _normalize_transaction_type_status(
     espn_type: str | None, raw_status: str | None, items: list[dict[str, Any]]
 ) -> tuple[str | None, str | None]:
     if espn_type and espn_type.startswith("TRADE_"):
-        return "TRADE", TRADE_STATUS_BY_TYPE.get(espn_type, raw_status)
+        return "TRADE", TRADE_STATUS_BY_TYPE.get(espn_type, raw_status or TRADE_FALLBACK_STATUS.get(espn_type))
     if espn_type == "ROSTER":
         only_lineup = bool(items) and all(i.get("type") == "LINEUP" for i in items)
         return ("LINEUP" if only_lineup else "FREEAGENT"), raw_status
@@ -146,6 +148,39 @@ def _is_lineup_only(t: dict[str, Any]) -> bool:
     return bool(items) and all(i.get("type") == "LINEUP" for i in items)
 
 
+def fill_trade_items(transactions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give an item-less trade row (e.g. TRADE_ACCEPT) the players of the trade it is linked to.
+
+    ESPN keeps a trade's players on the proposal; the acceptance/upholding rows point at it
+    through ``relatedTransactionId`` (or the proposal points at them) and carry no items.
+    """
+    by_id = {t.get("id"): t for t in transactions if t.get("id") is not None}
+    related_to: dict[Any, dict[str, Any]] = {}
+    for t in transactions:
+        if t.get("relatedTransactionId") is not None and t.get("items"):
+            related_to.setdefault(t["relatedTransactionId"], t)
+    out = []
+    for t in transactions:
+        if str(t.get("type") or "").startswith("TRADE_") and not t.get("items"):
+            source = by_id.get(t.get("relatedTransactionId")) or related_to.get(t.get("id"))
+            if source and source.get("items"):
+                t = {**t, "items": source["items"]}
+        out.append(t)
+    return out
+
+
+def matching_transactions(
+    transactions: list[dict[str, Any]], *, team_id: int | None, include_lineup_moves: bool
+) -> list[dict[str, Any]]:
+    """The transactions the log would show for these filters, newest first."""
+    transactions = fill_trade_items(transactions)
+    if team_id is not None:
+        transactions = [t for t in transactions if _transaction_matches_team(t, team_id)]
+    if not include_lineup_moves:
+        transactions = [t for t in transactions if not _is_lineup_only(t)]
+    return sorted(transactions, key=lambda t: t.get("proposedDate") or 0, reverse=True)
+
+
 def shape_transactions(
     league: dict[str, Any],
     index_by_id: dict[Any, dict[str, Any]],
@@ -155,12 +190,9 @@ def shape_transactions(
     include_lineup_moves: bool = False,
 ) -> dict[str, Any]:
     """Shape ``mTransactions2`` (+ ``mTeam``) into the transaction log, newest first."""
-    transactions = league.get("transactions") or []
-    if team_id is not None:
-        transactions = [t for t in transactions if _transaction_matches_team(t, team_id)]
-    if not include_lineup_moves:
-        transactions = [t for t in transactions if not _is_lineup_only(t)]
-    transactions = sorted(transactions, key=lambda t: t.get("proposedDate") or 0, reverse=True)[:limit]
+    transactions = matching_transactions(
+        league.get("transactions") or [], team_id=team_id, include_lineup_moves=include_lineup_moves
+    )[:limit]
     return {
         "week": league.get("scoringPeriodId"),
         "transactions": [_shape_transaction(t, league, index_by_id) for t in transactions],

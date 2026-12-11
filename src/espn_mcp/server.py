@@ -25,6 +25,7 @@ from espn_mcp.filters import (
     FilterError,
     free_agent_filter,
     normalize_position,
+    sort_by_projection,
     player_card_filter,
     player_ids_filter,
 )
@@ -43,6 +44,7 @@ from espn_mcp.shapes import (
     shape_team,
     shape_transactions,
     shape_whoami,
+    matching_transactions,
     team_by_id,
 )
 
@@ -475,6 +477,9 @@ def get_projections(week: int | None = None) -> dict[str, Any]:
         if current_week is None:
             raise EspnError("ESPN response is missing scoringPeriodId.")
         target_week = week or current_week
+        final_week = (league.get("status") or {}).get("finalScoringPeriod")
+        if week is not None and final_week and week > final_week:
+            raise EspnError(f"This league's season ends at week {final_week} (got week {week}).")
         ids_ = [e.get("playerId") for e in entries if e.get("playerId") is not None]
         proj = client.get(
             "kona_player_info", fantasy_filter=player_ids_filter(ids_), scoring_period=target_week
@@ -506,7 +511,7 @@ def get_free_agents(
     Args: position -- one of QB, RB, WR, TE, K, D_ST (case-insensitive; D/ST also
     accepted); omit for all positions. limit -- 1 to 50, default 10. sort --
     "owned" (most rostered across ESPN first, default) or "projected" (highest
-    season projection first).
+    season projection first, chosen from the 200 most-rostered available players).
 
     Each player row: player_id (pass to get_player), name, position, pro_team,
     injury_status, status (FREEAGENT =
@@ -528,7 +533,10 @@ def get_free_agents(
         if period is None:
             raise EspnError("ESPN response is missing scoringPeriodId.")
         season = league.get("seasonId", client.settings.season)
-        players = [shape_free_agent(e, period, season) for e in league.get("players", [])]
+        entries = league.get("players") or []
+        if sort == "projected":
+            entries = sort_by_projection(entries, season)[:limit]
+        players = [shape_free_agent(e, period, season) for e in entries]
         return {
             "week": period,
             "position": normalize_position(position) if position else None,
@@ -548,9 +556,10 @@ def get_transactions(
     """League transaction log: adds, drops, waiver claims (including pending), and trades.
 
     Use this for "who dropped X", "did my waiver claim go through", recent
-    trades, or waiver activity. Newest first. A pending waiver claim has
-    status PENDING; its processed field is when ESPN will run it (already
-    executed claims/trades have processed set to when they ran). Lineup
+    trades, or waiver activity. Newest first, reaching back through earlier
+    weeks of the season until `limit` rows are found (weeks_searched lists
+    the NFL weeks read). A pending waiver claim has status PENDING; processed
+    is when ESPN ran (or will run) it, or null when ESPN doesn't say. Lineup
     moves (bench/slot changes, not adds or drops) are hidden unless
     include_lineup_moves is true -- they rarely matter for these questions.
 
@@ -577,12 +586,29 @@ def get_transactions(
                 league, str(team)
             )
             team_id = found["id"]
+        # ESPN returns one NFL week of transactions per request (the current one by default), so
+        # walk back week by week until there are enough rows or the season runs out.
+        seen = {t.get("id") for t in league.get("transactions") or []}
+        transactions = list(league.get("transactions") or [])
+        week = league.get("scoringPeriodId") or 0
+        weeks_searched = [week] if week else []
+        for earlier in range(week - 1, 0, -1):
+            if len(matching_transactions(transactions, team_id=team_id, include_lineup_moves=include_lineup_moves)) >= limit:
+                break
+            for t in client.get("mTransactions2", scoring_period=earlier).get("transactions") or []:
+                if t.get("id") not in seen:
+                    seen.add(t.get("id"))
+                    transactions.append(t)
+            weeks_searched.append(earlier)
+        league = {**league, "transactions": transactions}
         index_by_id: dict[int, Any] = {}
         if any(t.get("items") for t in league.get("transactions") or []):
             index_by_id = {p["id"]: p for p in _get_players_index(client)}
-        return shape_transactions(
+        result = shape_transactions(
             league, index_by_id, team_id=team_id, limit=limit, include_lineup_moves=include_lineup_moves
         )
+        result["weeks_searched"] = weeks_searched
+        return result
     except (EspnError, ConfigError) as e:
         raise ToolError(str(e)) from e
 

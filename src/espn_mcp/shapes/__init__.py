@@ -41,7 +41,7 @@ from espn_mcp.shapes.players import (  # noqa: F401
     _NON_STARTING_SLOTS,
     _game_log,
     _games_played,
-    _season_line,
+    season_line,
     _weekly_actual_entries,
     _weekly_actuals,
     headshot_url,
@@ -78,4 +78,6 @@ from espn_mcp.shapes.transactions import (  # noqa: F401
     _transaction_summary,
     _transaction_team_name,
     shape_transactions,
+    matching_transactions,
+    fill_trade_items,
 )

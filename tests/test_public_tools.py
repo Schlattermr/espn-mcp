@@ -149,3 +149,48 @@ def test_rankings_names_use_location_and_mascot():
 
     data = {"rankings": [{"name": "AP", "ranks": [{"current": 4, "team": {"id": "127", "location": "Michigan State", "name": "Spartans", "nickname": "Michigan St"}}]}]}
     assert public_shapes.shape_rankings(data, "x")["polls"][0]["ranks"][0]["team"] == "Michigan State Spartans"
+
+
+NFL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
+
+
+@respx.mock
+async def test_team_unknown_abbreviation_is_an_error_not_empty_data():
+    respx.get(f"{NFL}/teams/zzz").mock(return_value=httpx.Response(200, json={}))
+    async with Client(server.mcp) as c:
+        with pytest.raises(ToolError, match="No nfl team matches 'zzz'"):
+            await c.call_tool("espn_team", {"league": "nfl", "team": "zzz"})
+
+
+@respx.mock
+async def test_team_replaces_a_finished_next_event_with_the_schedules_next_game():
+    def ev(eid, date, state):
+        return {"id": eid, "date": date, "competitions": [{"status": {"type": {"state": state}}, "competitors": []}]}
+    team = {"team": {"id": "16", "abbreviation": "MIN", "displayName": "Minnesota Vikings",
+                     "nextEvent": [ev("1", "2026-12-11T01:15Z", "post")],
+                     "record": {"items": [{"type": "total", "summary": "10-3",
+                                           "stats": [{"name": "playoffSeed", "value": 1.0}]}]}}}
+    schedule = {"events": [ev("1", "2026-12-11T01:15Z", "post"), ev("3", "2026-12-27T18:00Z", "pre"),
+                           ev("2", "2026-12-21T01:20Z", "pre")]}
+    respx.get(f"{NFL}/teams/min").mock(return_value=httpx.Response(200, json=team))
+    respx.get(f"{NFL}/teams/16/schedule").mock(return_value=httpx.Response(200, json=schedule))
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_team", {"league": "nfl", "team": "min"})
+    assert [g["event_id"] for g in res.data["next_games"]] == ["2"]
+    assert res.data["standing"] == "Playoff seed 1 in its conference"
+
+
+@respx.mock
+async def test_standings_sorted_best_first_and_divisions_option():
+    def entry(tid, seed, pct):
+        return {"team": {"id": tid, "displayName": tid, "abbreviation": tid},
+                "stats": [{"name": "playoffSeed", "displayValue": str(seed)}, {"name": "winPercent", "displayValue": pct}]}
+    data = {"children": [{"name": "AFC", "standings": {"entries": [entry("TEN", 16, ".167"), entry("BUF", 2, ".750"), entry("NE", 7, ".538")]}}]}
+    route = respx.get("https://site.api.espn.com/apis/v2/sports/football/nfl/standings").mock(
+        return_value=httpx.Response(200, json=data)
+    )
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_standings", {"league": "nfl"})
+        await c.call_tool("espn_standings", {"league": "nfl", "divisions": True})
+    assert [t["abbrev"] for t in res.data["groups"][0]["teams"]] == ["BUF", "NE", "TEN"]
+    assert "level" not in route.calls[0].request.url.params and route.calls[1].request.url.params["level"] == "3"

@@ -79,15 +79,20 @@ def register(mcp: FastMCP) -> None:
         return _guard(run)
 
     @mcp.tool(name="espn_standings", annotations=_READ_ONLY)
-    def standings(league: str, season: int | None = None) -> dict[str, Any]:
-        """League standings grouped by conference/division: record, win %, points for/against, streak, seed.
+    def standings(league: str, season: int | None = None, divisions: bool = False) -> dict[str, Any]:
+        """League standings by conference (or by division): record, win %, points for/against, streak, seed.
 
-        season -- a year such as 2026; omit for the current season. Available stats vary by sport.
+        season -- a year such as 2026; omit for the current season. divisions -- true to group by
+        division (e.g. AFC North) where the league has them. Teams are listed best first (playoff
+        seed when ESPN gives one, else win %). Available stats vary by sport, and ESPN's
+        "differential" is a season total in some leagues (NFL) and a per-game figure in others (NBA);
+        pointDifferential is always the season total.
         """
 
         def run() -> dict[str, Any]:
             lg = _league(league)
-            return shapes.shape_standings(public.standings(lg, public.validate_season(season)), lg.key)
+            data = public.standings(lg, public.validate_season(season), divisions=divisions)
+            return shapes.shape_standings(data, lg.key)
 
         return _guard(run)
 
@@ -110,7 +115,18 @@ def register(mcp: FastMCP) -> None:
 
         def run() -> dict[str, Any]:
             lg = _league(league)
-            return shapes.shape_team_detail(public.team(lg, public.validate_team(team)), lg.key)
+            data = public.team(lg, public.validate_team(team))
+            if not shapes.team_exists(data):
+                raise public.PublicError(f"No {lg.key} team matches {team!r}. Use espn_teams to list ids and abbreviations.")
+            out = shapes.shape_team_detail(data, lg.key)
+            if all((g.get("status") or {}).get("state") == "post" for g in out["next_games"]):
+                # ESPN's nextEvent can lag and still show a finished game; the schedule has the real next one.
+                try:
+                    upcoming = shapes.upcoming_games(public.team_schedule(lg, str(out["team_id"]), None))
+                except public.PublicError:
+                    upcoming = []
+                out["next_games"] = upcoming
+            return out
 
         return _guard(run)
 

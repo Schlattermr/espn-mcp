@@ -22,6 +22,9 @@ def card(pid, pos, now=(), last=(), proj=None, injury="ACTIVE", name=None, pro_t
             for i, p in enumerate(pts)
         ]
     stats = weekly(SEASON, now) + weekly(SEASON - 1, last)
+    if last:  # ESPN's season-total line, which carries games played for the whole season
+        stats.append({"seasonId": SEASON - 1, "scoringPeriodId": 0, "statSourceId": 0,
+                      "appliedTotal": float(sum(last)), "stats": {"210": len(last)}})
     if proj is not None:
         stats.append({"seasonId": SEASON, "scoringPeriodId": WEEK, "statSourceId": 1, "appliedTotal": proj})
     return {"id": pid, "onTeamId": 1, "status": "ONTEAM", "ratings": {},
@@ -216,3 +219,60 @@ async def test_bad_arguments_rejected(client, tool, args, msg):
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match=msg):
             await c.call_tool(tool, args)
+
+
+def test_last_season_uses_season_total_not_the_partial_weekly_log():
+    # ESPN returns only last season's final weeks: 3 weekly rows here, but 16 games in the total.
+    c = card(1, "WR", now=[10] * 7, last=[30, 30, 30])
+    c["player"]["stats"] = [s for s in c["player"]["stats"] if not (s["seasonId"] == SEASON - 1 and s["scoringPeriodId"] == 0)]
+    c["player"]["stats"].append({"seasonId": SEASON - 1, "scoringPeriodId": 0, "statSourceId": 0,
+                                 "appliedTotal": 192.0, "stats": {"210": 16}})
+    t = row(c)["trend"]
+    assert t["last_season"] == {"games": 16, "avg": 12.0}
+
+
+def test_last_season_without_games_played_total_has_no_average():
+    c = card(1, "WR", now=[10] * 7)
+    c["player"]["stats"].append({"seasonId": SEASON - 1, "scoringPeriodId": 0, "statSourceId": 0, "appliedTotal": 200.0, "stats": {}})
+    c["player"]["stats"].append({"seasonId": SEASON - 1, "scoringPeriodId": 17, "statSourceId": 0, "appliedTotal": 20.0, "stats": {"210": 1}})
+    assert row(c)["trend"]["last_season"] is None
+
+
+def test_trade_scan_never_offers_a_flex_starter_as_surplus():
+    def r(pid, pos, score, starter):
+        return {"player_id": pid, "name": f"P{pid}", "position": pos, "starter": starter, "_ir": False,
+                "_inactive": False, "trend": {"outlook_score": score, "season_avg": score, "last3_avg": score,
+                                              "week_projection": score, "signals": [], "games": 8}}
+    counts = {"RB": 1, "WR": 1}
+    teams = {
+        1: {"name": "Me", "rows": [r(1, "RB", 5, True), r(2, "WR", 20, True), r(3, "WR", 18, True)]},  # 3 starts at FLEX
+        2: {"name": "Them", "rows": [r(4, "RB", 20, True), r(5, "RB", 18, False), r(6, "WR", 5, True)]},
+    }
+    out = ft.trade_scan(teams, 1, counts)
+    assert "WR" not in out["your_surplus"] and out["ideas"] == []
+
+
+@respx.mock
+async def test_find_upgrades_drops_players_who_would_make_you_worse(client):
+    respx.get(LEAGUE_URL).mock(side_effect=_handler)
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("fantasy_find_upgrades", {"position": "RB", "limit": 5})
+    # Card 22 averages 2 points against your weakest RB's 5, so it must not be suggested.
+    assert [x["name"] for x in res.data["candidates"]] == ["Waiver Wonder"]
+    assert all(x["outlook_gain"] > 0 for x in res.data["candidates"])
+
+
+@respx.mock
+async def test_trade_targets_stops_after_the_trade_deadline(client):
+    def handler(request):
+        if "kona_playercard" in request.url.params.get_list("view"):
+            return _handler(request)
+        league = _league()
+        league["settings"]["tradeSettings"] = {"deadlineDate": 1765238400000}  # 2025-12-09, in the past
+        return httpx.Response(200, json=league)
+
+    respx.get(LEAGUE_URL).mock(side_effect=handler)
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("fantasy_trade_targets", {})
+    assert res.data["trade_deadline_passed"] is True and res.data["ideas"] == []
+    assert res.data["trade_deadline"] == "2025-12-09"

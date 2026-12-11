@@ -118,9 +118,9 @@ async def test_get_free_agents_tool(client, free_agents_json):
     assert json.loads(req.headers["x-fantasy-filter"]) == {
         "players": {
             "filterStatus": {"value": ["FREEAGENT", "WAIVERS"]},
-            "limit": 5,
+            "limit": 200,
             "filterSlotIds": {"value": [2]},
-            "sortAppliedStatTotal": {"sortPriority": 1, "sortAsc": False, "value": "102026"},
+            "sortPercOwned": {"sortPriority": 1, "sortAsc": False},
         }
     }
 
@@ -634,7 +634,19 @@ async def test_get_transactions_tool(client, transactions_json, cached_index):
         result = await c.call_tool("fantasy_get_transactions", {})
     assert result.data["week"] == 2
     assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-fa", "t-trade"]
-    assert route.calls.last.request.url.params.get_list("view") == ["mTransactions2", "mTeam"]
+    assert route.calls[0].request.url.params.get_list("view") == ["mTransactions2", "mTeam"]
+    # Fewer than `limit` rows this week, so the earlier week was read too.
+    assert result.data["weeks_searched"] == [2, 1]
+    assert route.calls.last.request.url.params.get("scoringPeriodId") == "1"
+
+
+@respx.mock
+async def test_get_transactions_stops_once_limit_is_reached(client, transactions_json, cached_index):
+    route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_transactions", {"limit": 2})
+    assert len(result.data["transactions"]) == 2 and result.data["weeks_searched"] == [2]
+    assert route.call_count == 1
 
 
 @respx.mock
@@ -691,7 +703,7 @@ async def test_get_transactions_skips_index_fetch_when_no_items(client):
             result = await c.call_tool("fantasy_get_transactions", {})
     finally:
         server.set_players_index_for_tests(None)
-    assert result.data == {"week": 1, "transactions": []}
+    assert result.data == {"week": 1, "transactions": [], "weeks_searched": [1]}
     assert not index_route.called
 
 

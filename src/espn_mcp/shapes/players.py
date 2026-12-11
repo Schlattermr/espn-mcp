@@ -151,9 +151,31 @@ def _games_played(player: dict[str, Any], season: int) -> int:
     )
 
 
-def _season_line(player: dict[str, Any], season: int) -> tuple[float | None, int, float | None]:
+def _season_total_games(player: dict[str, Any], season: int) -> int | None:
+    """Games played according to the season-total stat line, or None if ESPN didn't include it."""
+    for s in player.get("stats") or []:
+        if (
+            s.get("seasonId") == season
+            and s.get("statSourceId") == ACTUAL_SOURCE_ID
+            and s.get("scoringPeriodId") == SEASON_PERIOD
+        ):
+            value = (s.get("stats") or {}).get(GAMES_PLAYED_STAT)
+            return int(value) if value else None
+    return None
+
+
+def season_line(player: dict[str, Any], season: int, *, full_log: bool) -> tuple[float | None, int | None, float | None]:
+    """(points, games, average) for one season.
+
+    The games count comes from ESPN's season-total line when it has one. Otherwise it is
+    counted from the weekly game log, but only when ``full_log`` says the log covers the whole
+    season: ESPN returns just the last few weeks of a past season, so counting those would pair
+    a full-season total with a few games and inflate the average.
+    """
     points = _stat(player, period=SEASON_PERIOD, source=ACTUAL_SOURCE_ID, season=season)
-    games = _games_played(player, season)
+    games = _season_total_games(player, season)
+    if games is None and full_log:
+        games = _games_played(player, season)
     avg = _round(points / games) if points is not None and games else None
     return points, games, avg
 
@@ -177,8 +199,8 @@ def shape_comparison(
         team = _find_team(league, entry.get("onTeamId")) if entry.get("onTeamId") else None
         rank = ((entry.get("ratings") or {}).get("0") or {}).get("positionalRanking") or None
         context = game_context(schedules, player.get("proTeamId"), week)
-        points, games, avg = _season_line(player, season)
-        last_points, last_games, last_avg = _season_line(player, season - 1)
+        points, games, avg = season_line(player, season, full_log=True)
+        last_points, last_games, last_avg = season_line(player, season - 1, full_log=False)
         rows.append(
             {
                 "player_id": player_id,

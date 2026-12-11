@@ -57,6 +57,11 @@ class EspnClient:
         )
         if not isinstance(data, dict):
             raise EspnError("Unexpected league response from ESPN (not an object).")
+        for team in data.get("teams") or []:
+            # Managers' names often carry stray spaces ("Kadarius Foundation "); trim them once here.
+            for key in ("name", "abbrev", "location", "nickname"):
+                if isinstance(team, dict) and isinstance(team.get(key), str):
+                    team[key] = team[key].strip()
         return data
 
     def get_pro_schedules(self) -> dict[str, Any]:

@@ -137,8 +137,10 @@ def team_schedule(league: League, team_id: str, season: int | None) -> dict[str,
     return _fetch(f"{_base(league)}/teams/{quote(team_id, safe='')}/schedule", params, TTL_SLOW)
 
 
-def standings(league: League, season: int | None) -> dict[str, Any]:
+def standings(league: League, season: int | None, *, divisions: bool = False) -> dict[str, Any]:
     params = [("season", str(season))] if season else []
+    if divisions:
+        params.append(("level", "3"))  # conference -> division tree instead of conferences only
     return _fetch(f"{SITE_V2}/{quote(league.sport, safe='')}/{quote(league.slug, safe='')}/standings", params, TTL_SLOW)
 
 

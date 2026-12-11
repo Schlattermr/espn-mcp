@@ -118,3 +118,13 @@ def test_compact_game_tolerates_unfilled_game():
     for teams in ([], [{"team_id": "1", "seed": 1}]):
         out = _compact_game({"event_id": "9", "teams": teams}, {}, {})
         assert "seed_matchup_history" not in out
+
+
+@respx.mock
+async def test_bracket_analysis_ignores_tbd_placeholder_games():
+    placeholder = {"events": [_game(16, 99, 99, True, headline="X - Opening Round", ids=(-1, -2)),
+                              _game(17, 99, 99, True, headline="X - 1st Round", ids=(-1, -2))]}
+    respx.get(MENS).mock(side_effect=lambda r: httpx.Response(200, json=placeholder if r.url.params["dates"] == "2027" else _tournament()))
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_bracket_analysis", {"season": 2027, "history_years": 1, "include_team_stats": False})
+    assert res.data["field_set"] is False and res.data["current"]["rounds"] == []

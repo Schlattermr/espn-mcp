@@ -181,12 +181,30 @@ def _compact_game(g: dict[str, Any], matchups: dict[str, Any], stats: dict[str, 
     return out
 
 
+def _real_team(t: dict[str, Any]) -> bool:
+    tid = str(t.get("team_id") or "")
+    return tid.isdigit() and int(tid) > 0
+
+
+def field_is_set(current: dict[str, Any]) -> bool:
+    """True once any game has two real teams (not ESPN's "TBD" placeholders)."""
+    return any(
+        len(g.get("teams") or []) == 2 and all(_real_team(t) for t in g["teams"])
+        for r in current.get("rounds") or []
+        for g in r.get("games") or []
+    )
+
+
 def analyze(league: League, gender: str, season: int, history_years: int, include_team_stats: bool) -> dict[str, Any]:
     history = load_history(league, gender, season, history_years)
     trends = aggregate(history)
 
     current_raw = public.tournament_scoreboard(league, year=season, group=NCAA_TOURNAMENT_GROUP)
     current = shapes.shape_tournament(current_raw, gender, season)
+    if not field_is_set(current):
+        # Before Selection Sunday ESPN lists the bracket as "TBD vs TBD" placeholder games (team id
+        # -1/-2); those are not a field, so return none rather than analyzing placeholders.
+        current = {**current, "game_count": 0, "rounds": []}
 
     stats: dict[str, dict[str, Any] | None] = {}
     if include_team_stats and current["rounds"]:

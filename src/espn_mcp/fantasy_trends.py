@@ -13,7 +13,7 @@ from typing import Any
 from espn_mcp import ids
 from espn_mcp.schedules import game_context
 from espn_mcp.shapes.common import ACTUAL_SOURCE_ID, BENCH_SLOT, IR_SLOT, PROJECTION_SOURCE_ID, _round, _stat
-from espn_mcp.shapes.players import GAMES_PLAYED_STAT, _weekly_actual_entries
+from espn_mcp.shapes.players import GAMES_PLAYED_STAT, _weekly_actual_entries, season_line
 
 MIN_TREND_GAMES = 4          # fewer games than this and trend/consistency labels are withheld
 HOT_COLD_PCT = 0.20          # last-3 average this far above/below the season average => hot/cold
@@ -70,9 +70,9 @@ def trend_metrics(player: dict[str, Any], season: int, week: int) -> dict[str, A
     stdev = round(statistics.pstdev(pts), 2) if n >= 2 else None
     cv = round(stdev / avg, 2) if stdev is not None and avg and avg > 0 else None
 
-    prev = [p for _, p in played_weeks(player, season - 1)]
-    prev_avg = _avg(prev)
-    yoy = round((avg - prev_avg) / prev_avg, 3) if avg is not None and prev_avg and prev_avg > 0 and n >= MIN_YOY_GAMES and len(prev) >= MIN_YOY_GAMES else None
+    # Last season comes from ESPN's season-total line: the weekly log only has its final few weeks.
+    _, prev_games, prev_avg = season_line(player, season - 1, full_log=False)
+    yoy = round((avg - prev_avg) / prev_avg, 3) if avg is not None and prev_avg and prev_avg > 0 and n >= MIN_YOY_GAMES and (prev_games or 0) >= MIN_YOY_GAMES else None
     trend = round((last3 - avg) / avg, 3) if last3 is not None and avg and avg > 0 and n >= MIN_TREND_GAMES else None
 
     projection = _stat(player, period=week, source=PROJECTION_SOURCE_ID, season=season)
@@ -105,7 +105,7 @@ def trend_metrics(player: dict[str, Any], season: int, week: int) -> dict[str, A
         "last3_avg": last3,
         "last5_avg": last5,
         "trend_pct": trend,
-        "last_season": {"games": len(prev), "avg": prev_avg} if prev else None,
+        "last_season": {"games": prev_games, "avg": prev_avg} if prev_avg is not None else None,
         "yoy_change_pct": yoy,
         "week_projection": projection,
         "outlook_score": outlook_score(projection, last3, avg),
@@ -253,7 +253,9 @@ def trade_scan(
         out = {}
         for pos in median:
             ranked = starters_by_team[tid][pos]
-            bench = ranked[starter_counts[pos]:]
+            # Someone the manager actually starts (e.g. at FLEX) isn't spare, even if ranked below the
+            # position's base slots.
+            bench = [r for r in ranked[starter_counts[pos]:] if not r["starter"]]
             if bench and outlook(bench[0]) >= median[pos] - STARTABLE_SLACK:
                 out[pos] = bench[0]
         return out

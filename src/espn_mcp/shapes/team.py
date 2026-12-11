@@ -6,7 +6,7 @@ from espn_mcp import ids
 from espn_mcp.config import Settings
 from espn_mcp.espn import EspnError
 from typing import Any
-from espn_mcp.shapes.common import BENCH_SLOT, IR_SLOT, PROJECTION_SOURCE_ID, _owner_name, _stat, team_by_id
+from espn_mcp.shapes.common import BENCH_SLOT, IR_SLOT, PROJECTION_SOURCE_ID, _owner_name, _round, _stat, team_by_id
 
 def shape_whoami(league: dict[str, Any], team_id: int, settings: Settings) -> dict[str, Any]:
     team = team_by_id(league, team_id)
@@ -67,8 +67,8 @@ def shape_team(
             "losses": overall.get("losses", 0),
             "ties": overall.get("ties", 0),
         },
-        "points_for": overall.get("pointsFor", 0.0),
-        "points_against": overall.get("pointsAgainst", 0.0),
+        "points_for": _round(overall.get("pointsFor", 0.0)),
+        "points_against": _round(overall.get("pointsAgainst", 0.0)),
         "roster": roster,
     }
     if league is not None:
@@ -107,4 +107,12 @@ def find_matchup(league: dict[str, Any], team_id: int, period: int) -> dict[str,
         sides = (game.get("home", {}).get("teamId"), game.get("away", {}).get("teamId"))
         if team_id in sides:
             return game
-    raise EspnError(f"No matchup for your team in week {period} (bye week?).")
+    periods = [g.get("matchupPeriodId") for g in league.get("schedule", []) if g.get("matchupPeriodId")]
+    if periods and period > max(periods):
+        raise EspnError(f"This league has no matchups in week {period}: its schedule ends at week {max(periods)}.")
+    if period in periods:
+        raise EspnError(
+            f"Your team has no matchup in week {period}. Other teams play that week, so your team is either "
+            "out of the playoffs or has a playoff bye."
+        )
+    raise EspnError(f"No matchup for your team in week {period}.")

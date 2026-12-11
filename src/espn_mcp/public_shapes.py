@@ -63,10 +63,11 @@ def _score(raw: Any) -> str | None:
 
 
 def _record(competitor: dict[str, Any]) -> str | None:
-    for r in _l(competitor.get("records")):
+    # The scoreboard calls the list "records"; the game summary's header calls it "record".
+    records = _l(competitor.get("records")) or _l(competitor.get("record"))
+    for r in records:
         if _d(r).get("type") == "total" or _d(r).get("name") == "overall":
             return _d(r).get("summary")
-    records = _l(competitor.get("records"))
     return _d(records[0]).get("summary") if records else None
 
 
@@ -110,8 +111,8 @@ def shape_event(event: dict[str, Any], *, tournament: bool = False) -> dict[str,
     broadcasts = [
         name
         for b in _l(comp.get("broadcasts"))
-        for name in _l(_d(b).get("names"))
-        if isinstance(name, str)
+        for name in (_l(_d(b).get("names")) or [_d(_d(b).get("media")).get("shortName")])  # summary uses media
+        if isinstance(name, str) and name
     ]
     out: dict[str, Any] = {
         "event_id": event.get("id"),
@@ -196,6 +197,19 @@ def _stats(stats: Any) -> dict[str, Any]:
     return out
 
 
+def _num_or(value: Any, default: float) -> float:
+    try:
+        return float(str(value).lstrip("+"))
+    except (TypeError, ValueError):
+        return default
+
+
+def _standing_order(team: dict[str, Any]) -> tuple[float, float]:
+    """Best first: by playoff seed when ESPN gives one, else by win percentage."""
+    seed = _num_or(team.get("playoffSeed"), 0.0)
+    return (seed if seed > 0 else 999.0, -_num_or(team.get("winPercent"), 0.0))
+
+
 def _standing_group(node: dict[str, Any]) -> list[dict[str, Any]]:
     groups: list[dict[str, Any]] = []
     entries = _l(_d(node.get("standings")).get("entries"))
@@ -214,6 +228,7 @@ def _standing_group(node: dict[str, Any]) -> list[dict[str, Any]]:
                 ],
             }
         )
+        groups[-1]["teams"].sort(key=_standing_order)
     for child in _l(node.get("children")):
         groups.extend(_standing_group(_d(child)))
     return groups
@@ -248,12 +263,32 @@ def shape_teams(data: dict[str, Any], league_key: str) -> dict[str, Any]:
 def shape_team_detail(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     t = _d(data.get("team"))
     record = None
+    total_stats: dict[str, Any] = {}
     for item in _l(_d(t.get("record")).get("items")):
         if _d(item).get("type") == "total":
             record = _d(item).get("summary")
-    out = {"league": league_key, **shape_team_ref(t), "record": record, "standing": t.get("standingSummary")}
+            total_stats = {_d(st).get("name"): _d(st).get("value") for st in _l(_d(item).get("stats"))}
+    standing = t.get("standingSummary")
+    if not standing:
+        # ESPN leaves standingSummary out for some leagues (NFL); the record still carries the seed.
+        seed = total_stats.get("playoffSeed")
+        if isinstance(seed, (int, float)) and seed > 0:
+            standing = f"Playoff seed {int(seed)} in its conference"
+    out = {"league": league_key, **shape_team_ref(t), "record": record, "standing": standing}
     out["next_games"] = [shape_event(e) for e in _l(t.get("nextEvent"))]
     return out
+
+
+def team_exists(data: dict[str, Any]) -> bool:
+    """ESPN answers an unknown but well-formed team id/abbreviation with an empty object, not a 404."""
+    return bool(_d(data.get("team")).get("id"))
+
+
+def upcoming_games(schedule: dict[str, Any], count: int = 1) -> list[dict[str, Any]]:
+    """The next ``count`` games from a team schedule that haven't finished, soonest first."""
+    games = [shape_event(e) for e in _l(schedule.get("events"))]
+    pending = [g for g in games if (g.get("status") or {}).get("state") in ("pre", "in")]
+    return sorted(pending, key=lambda g: g.get("date") or "")[:count]
 
 
 def shape_team_schedule(data: dict[str, Any], league_key: str) -> dict[str, Any]:
@@ -386,6 +421,11 @@ def shape_rankings(data: dict[str, Any], league_key: str) -> dict[str, Any]:
 _TEAM_STAT_WHITELIST = (
     "gamesPlayed", "avgPoints", "fieldGoalPct", "threePointFieldGoalPct", "freeThrowPct",
     "avgRebounds", "avgAssists", "avgTurnovers", "assistTurnoverRatio", "avgSteals", "avgBlocks",
+    # Football (these names don't occur in basketball's feed). "sacks"/"interceptions" are left out:
+    # ESPN uses each name both for the offense (allowed/thrown) and the defense (made).
+    "totalPointsPerGame", "yardsPerGame", "netPassingYardsPerGame", "rushingYardsPerGame",
+    "completionPct", "QBRating", "yardsPerPassAttempt", "yardsPerRushAttempt", "thirdDownConvPct",
+    "redzoneScoringPct", "totalTakeaways", "totalGiveaways", "turnOverDifferential",
 )
 
 

@@ -30,10 +30,20 @@ def normalize_position(position: str) -> str:
     return _POSITION_ALIASES.get(key, key)
 
 
+# How many of the most-rostered available players to pull when ranking by projection. ESPN's
+# server-side projection sort proved unreliable (unsorted, one position only), so projection
+# ranking is done here over this pool instead.
+PROJECTION_POOL = 200
+
+
 def free_agent_filter(
     *, season: int, position: str | None, limit: int, sort: str
 ) -> dict[str, Any]:
-    """Filter for available players, optionally by position, sorted by ownership or projection."""
+    """Filter for available players, optionally by position, most-rostered first.
+
+    For ``sort="projected"`` this asks for the PROJECTION_POOL most-rostered players instead of
+    ``limit``; the caller sorts them by season projection (see :func:`sort_by_projection`).
+    """
     if not 1 <= limit <= MAX_LIMIT:
         raise FilterError(f"limit must be between 1 and {MAX_LIMIT} (got {limit}).")
     if sort not in SORTS:
@@ -41,7 +51,7 @@ def free_agent_filter(
 
     players: dict[str, Any] = {
         "filterStatus": {"value": ["FREEAGENT", "WAIVERS"]},
-        "limit": limit,
+        "limit": PROJECTION_POOL if sort == "projected" else limit,
     }
 
     if position is not None:
@@ -52,17 +62,21 @@ def free_agent_filter(
             )
         players["filterSlotIds"] = {"value": [slot]}
 
-    if sort == "projected":
-        # ESPN stat id "10<season>" is the season-long projected total.
-        players["sortAppliedStatTotal"] = {
-            "sortPriority": 1,
-            "sortAsc": False,
-            "value": f"10{season}",
-        }
-    else:
-        players["sortPercOwned"] = {"sortPriority": 1, "sortAsc": False}
-
+    players["sortPercOwned"] = {"sortPriority": 1, "sortAsc": False}
     return {"players": players}
+
+
+def season_projection(entry: dict[str, Any], season: int) -> float:
+    """A kona_player_info entry's season-long projected points (0.0 when ESPN has none)."""
+    for s in (entry.get("player") or {}).get("stats") or []:
+        if s.get("seasonId") == season and s.get("statSourceId") == 1 and s.get("scoringPeriodId") == 0:
+            return float(s.get("appliedTotal") or 0.0)
+    return 0.0
+
+
+def sort_by_projection(entries: list[dict[str, Any]], season: int) -> list[dict[str, Any]]:
+    """Entries ordered by season projection, highest first (stable for ties)."""
+    return sorted(entries, key=lambda e: -season_projection(e, season))
 
 
 WEEKS_IN_SEASON = 18

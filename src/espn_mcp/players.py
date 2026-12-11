@@ -27,6 +27,20 @@ def _owned(player: dict[str, Any]) -> float:
     return float((player.get("ownership") or {}).get("percentOwned") or 0.0)
 
 
+# defaultPositionId values a standard fantasy lineup can start (QB, RB, WR, TE, K, D/ST).
+FANTASY_POSITION_IDS = frozenset({1, 2, 3, 4, 5, 16})
+
+
+def _prefer_fantasy_positions(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Among several matches, keep the fantasy-position players if that narrows it down.
+
+    ESPN's index includes defensive players, so "Justin Jefferson" also matches a linebacker;
+    a fantasy football league can't roster him, so the receiver is the one meant.
+    """
+    fantasy = [p for p in matches if p.get("defaultPositionId") in FANTASY_POSITION_IDS]
+    return fantasy or matches
+
+
 def resolve_player(name: str, index: list[dict[str, Any]]) -> int:
     """Return the ESPN player id for ``name``; raise EspnError if none or several match."""
     query = _norm(name)
@@ -34,11 +48,11 @@ def resolve_player(name: str, index: list[dict[str, Any]]) -> int:
         raise EspnError("A player name is required (got an empty name).")
 
     normed = [(_norm(p.get("fullName") or ""), p) for p in index]
-    exact = [p for n, p in normed if n == query]
+    exact = _prefer_fantasy_positions([p for n, p in normed if n == query])
     if len(exact) == 1:
         return int(exact[0]["id"])
 
-    matches = exact or [p for n, p in normed if query in n]
+    matches = exact or _prefer_fantasy_positions([p for n, p in normed if query in n])
     if len(matches) == 1:
         return int(matches[0]["id"])
     if not matches:

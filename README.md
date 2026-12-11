@@ -141,7 +141,7 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `espn_scoreboard` — games and scores for a day (`YYYYMMDD`; ESPN rejects ranges), optional
   ESPN group (e.g. 100 = NCAA tournament).
 - `espn_game` — one game: score, team stats, statistical leaders, scoring plays.
-- `espn_standings` — standings by conference/division.
+- `espn_standings` — standings by conference (or by division with `divisions: true`), best first.
 - `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results.
 - `espn_news` — recent headlines.
 - `espn_rankings` — AP Top 25 / Coaches Poll and similar (college leagues).
@@ -169,10 +169,11 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `fantasy_analyze_roster` — **trend analysis**: every player on your roster with season avg, median,
   floor/ceiling, last-3/last-5 form, hot/cold and boom/bust signals, year-over-year change vs last
   season, ESPN's weekly projection, and bench-vs-starter swap suggestions.
-- `fantasy_find_upgrades` — free agents/waivers ranked by how much they'd improve on your weakest
-  player at that position (same trend numbers), with pickup status.
+- `fantasy_find_upgrades` — free agents/waivers who would improve on your weakest player at their
+  position (the best few at every position are checked; downgrades are left out), with pickup status.
 - `fantasy_trade_targets` — mutually beneficial 1-for-1 trade ideas from league-wide positional needs
-  and surplus (ranked by projected outlook, not market value; FLEX slots aren't modeled).
+  and surplus (ranked by projected outlook, not market value; a FLEX starter is never "surplus"; no
+  ideas once the league's trade deadline has passed).
 - `fantasy_get_player` — one player's full profile (interactive card in clients that support MCP Apps).
 - `fantasy_compare_players` — 2–6 players side by side.
 

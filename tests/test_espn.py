@@ -191,3 +191,10 @@ def test_get_pro_schedules_rejects_non_object(settings):
     respx.get(SEASON_URL).mock(return_value=httpx.Response(200, json=[1]))
     with pytest.raises(EspnError, match="schedules"):
         EspnClient(settings).get_pro_schedules()
+
+
+@respx.mock
+def test_league_team_names_are_trimmed(settings):
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={"teams": [{"id": 1, "name": "Kadarius Foundation ", "abbrev": " KF"}]}))
+    team = EspnClient(settings).get("mTeam")["teams"][0]
+    assert (team["name"], team["abbrev"]) == ("Kadarius Foundation", "KF")

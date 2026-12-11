@@ -74,3 +74,20 @@ def test_negative_dst_ids_and_index_need():
     assert ids == [-16033, 4242335] and unresolved == []
     assert needs_index(["-16033", 4242335]) is False
     assert needs_index(["-16033", "taylor"]) is True
+
+
+def test_same_name_defensive_player_does_not_block_the_fantasy_player():
+    index = [
+        {"id": 1, "fullName": "Justin Jefferson", "defaultPositionId": 11, "proTeamId": 5},  # LB
+        {"id": 2, "fullName": "Justin Jefferson", "defaultPositionId": 3, "proTeamId": 16},  # WR
+    ]
+    assert resolve_player("Justin Jefferson", index) == 2
+
+
+def test_two_fantasy_players_with_one_name_still_ask():
+    index = [
+        {"id": 1, "fullName": "Mike Williams", "defaultPositionId": 3},
+        {"id": 2, "fullName": "Mike Williams", "defaultPositionId": 3},
+    ]
+    with pytest.raises(EspnError, match="matches 2 players"):
+        resolve_player("Mike Williams", index)

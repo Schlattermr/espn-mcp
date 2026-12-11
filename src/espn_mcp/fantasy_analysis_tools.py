@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastmcp import FastMCP
@@ -11,13 +13,14 @@ from mcp.types import ToolAnnotations
 from espn_mcp import fantasy_trends as ft
 from espn_mcp.config import ConfigError
 from espn_mcp.espn import EspnClient, EspnError
-from espn_mcp.filters import FilterError, free_agent_filter, player_card_filter
+from espn_mcp.filters import FilterError, free_agent_filter, player_card_filter, sort_by_projection
 from espn_mcp.players import is_id_like
 from espn_mcp.shapes import find_team_by_name, team_by_id
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 MAX_WEEK = 18
 CARD_CHUNK = 60
+PER_POSITION = 5  # candidates evaluated per position when no position is given
 # lineupSlotId -> position name for the base starting slots (FLEX variants are not modeled).
 BASE_SLOTS = {0: "QB", 2: "RB", 4: "WR", 6: "TE", 16: "D/ST", 17: "K"}
 METHOD = (
@@ -97,24 +100,41 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
 
     @mcp.tool(name="fantasy_find_upgrades", annotations=_READ_ONLY)
     def find_upgrades(position: str | None = None, limit: int = 10, sort: str = "projected") -> dict[str, Any]:
-        """Free agents/waiver players ranked by how much they'd improve on your weakest player at that position.
+        """Free agents/waiver players who would improve on your weakest player at their position.
 
-        position -- QB, RB, WR, TE, K or D_ST (omit for all). limit -- 1 to 25 candidates pulled from ESPN
-        (sort "projected" = best season projection, "owned" = most rostered). Each candidate has the same
-        trend numbers as fantasy_analyze_roster, would_replace (your weakest same-position player), outlook_gain,
-        and pickup_status (FREEAGENT = add now, WAIVERS = needs a claim). Players who are out/on bye are skipped.
+        position -- QB, RB, WR, TE, K or D_ST (omit for all: the top few at every position are checked).
+        limit -- 1 to 25 results. sort -- how candidates are chosen before scoring: "projected" = best
+        season projection, "owned" = most rostered. Only players with a positive outlook_gain are returned
+        (plus any at a position you don't roster, with outlook_gain null), best first, so an empty list means
+        nobody available beats your roster. Each candidate has the same trend numbers as
+        fantasy_analyze_roster, would_replace (your weakest same-position player), outlook_gain, and
+        pickup_status (FREEAGENT = add now, WAIVERS = needs a claim). Players who are out/on bye are skipped.
         """
         if not 1 <= limit <= 25:
             raise ToolError(f"limit must be between 1 and 25 (got {limit}).")
+        if sort not in ("projected", "owned"):
+            raise ToolError(f"sort must be projected or owned (got {sort!r}).")
         try:
             client = get_client()
             league, wk, season = league_context(client, None)
             team = team_by_id(league, client.find_my_team_id(league))
+            # Always pull the big most-rostered pool, then choose candidates per position, so one
+            # high-scoring position (QBs) can't crowd out the others.
             fa_view = client.get(
                 "kona_player_info", "mStatus",
-                fantasy_filter=free_agent_filter(season=season, position=position, limit=limit, sort=sort),
+                fantasy_filter=free_agent_filter(season=season, position=position, limit=limit, sort="projected"),
             )
-            fa_entries = fa_view.get("players") or []
+            pool = fa_view.get("players") or []
+            if sort == "projected":
+                pool = sort_by_projection(pool, season)
+            per_position = limit if position else PER_POSITION
+            taken: dict[Any, int] = {}
+            fa_entries = []
+            for e in pool:
+                pos = (e.get("player") or {}).get("defaultPositionId")
+                if taken.get(pos, 0) < per_position:
+                    taken[pos] = taken.get(pos, 0) + 1
+                    fa_entries.append(e)
             mine = [e["playerId"] for e in (team.get("roster") or {}).get("entries") or [] if "playerId" in e]
             card_map = cards(client, mine + [e["id"] for e in fa_entries if e.get("id") is not None], wk)
             schedules = get_schedules(client)
@@ -130,7 +150,10 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
             return {
                 "week": wk,
                 "position": position,
-                "candidates": ft.upgrade_candidates(fas, roster),
+                "candidates": [
+                    c for c in ft.upgrade_candidates(fas, roster) if c["outlook_gain"] is None or c["outlook_gain"] > 0
+                ][:limit],
+                "candidates_checked": len(fas),
                 "method": METHOD,
             }
         except (FilterError, EspnError, ConfigError) as e:
@@ -145,13 +168,25 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
         (their surplus at your need) with one you'd give (your surplus at their need), ranked by the smaller of
         the two sides' outlook gains so the other manager has a reason to say yes. team -- restrict to one
         manager (id, name or abbreviation); omit to scan the league. limit -- 1 to 15.
-        Ranks by projected outlook, NOT by ESPN or market trade value; FLEX slots aren't modeled. Read-only.
+        Ranks by projected outlook, NOT by ESPN or market trade value. Players in any starting slot (FLEX
+        included) never count as surplus; FLEX is otherwise not scored as a separate need. Once the league's
+        trade deadline has passed, returns trade_deadline_passed: true and no ideas. Read-only.
         """
         if not 1 <= limit <= 15:
             raise ToolError(f"limit must be between 1 and 15 (got {limit}).")
         try:
             client = get_client()
             league, wk, season = league_context(client, None)
+            deadline_ms = ((league.get("settings") or {}).get("tradeSettings") or {}).get("deadlineDate")
+            if deadline_ms and time.time() * 1000 > deadline_ms:
+                deadline = datetime.fromtimestamp(deadline_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+                return {
+                    "week": wk,
+                    "trade_deadline": deadline,
+                    "trade_deadline_passed": True,
+                    "ideas": [],
+                    "note": f"This league's trade deadline ({deadline}) has passed, so no trades can be made.",
+                }
             my_id = client.find_my_team_id(league)
             only = None
             if team is not None:
