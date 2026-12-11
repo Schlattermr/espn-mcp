@@ -128,3 +128,12 @@ def test_dst_aliases_normalize():
     for raw in ("D/ST", "d_st", "DST", "def", " Dst "):
         assert normalize_position(raw) == "D_ST"
     assert normalize_position("rb") == "RB"
+
+
+def test_free_agent_filter_reports_every_bad_argument():
+    import pytest
+    from espn_mcp.filters import FilterError, free_agent_filter
+
+    with pytest.raises(FilterError) as e:
+        free_agent_filter(season=2026, position="XX", limit=10, sort="bogus")
+    assert "sort must be" in str(e.value) and "position must be" in str(e.value)

@@ -113,7 +113,7 @@ async def test_standings_flattens_nested_groups():
     async with Client(server.mcp) as c:
         res = await c.call_tool("espn_standings", {"league": "nba"})
     assert res.data["groups"][0]["group"] == "Atlantic"
-    assert res.data["groups"][0]["teams"][0] == {"team_id": "1", "abbrev": "BOS", "name": "Celtics", "wins": "50", "losses": "10"}
+    assert res.data["groups"][0]["teams"][0] == {"team_id": "1", "abbrev": "BOS", "name": "Celtics", "wins": 50, "losses": 10}
 
 
 def test_every_catalog_league_resolves_and_aliases_work():
@@ -219,3 +219,21 @@ def test_pregame_status_has_no_placeholder_clock():
     ev = {"id": "1", "competitions": [{"status": {"displayClock": "0.0", "period": 0, "type": {"state": "pre"}}, "competitors": []}]}
     st = shape_event(ev)["status"]
     assert st["clock"] is None and st["period"] is None
+
+
+def test_tournament_default_years():
+    import datetime as dt
+    from espn_mcp.public_tools import latest_tournament_year, next_tournament_year
+
+    assert latest_tournament_year(dt.date(2026, 12, 11)) == 2026
+    assert latest_tournament_year(dt.date(2027, 2, 1)) == 2026
+    assert next_tournament_year(dt.date(2026, 12, 11)) == 2027
+    assert next_tournament_year(dt.date(2027, 3, 20)) == 2027
+
+
+def test_standings_numbers_are_numbers_and_text_stays_text():
+    from espn_mcp.public_shapes import _as_number
+
+    assert [_as_number(v) for v in ["10", ".615", "+12", "-3", "W3", "10-3", "-", "2.5"]] == [
+        10, 0.615, 12, -3, "W3", "10-3", "-", 2.5
+    ]

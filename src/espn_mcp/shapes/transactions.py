@@ -21,6 +21,24 @@ TRADE_STATUS_BY_TYPE = {
     "TRADE_VETO": "VETOED",
     "TRADE_PROPOSAL": "PROPOSED",
 }
+# Plain-English reasons for ESPN's failed-claim statuses.
+FAILURE_REASONS = {
+    "FAILED_INVALIDPLAYERSOURCE": "the player was no longer available, usually because another team claimed him first",
+    "FAILED_AUCTIONBUDGETEXCEEDED": "the bid was more than the team's remaining budget",
+    "FAILED_POSITIONLIMIT": "it would have broken a position limit",
+    "FAILED_ROSTERLOCK": "the roster was locked",
+    "FAILED_ROSTERLIMIT": "the roster was full",
+    "FAILED_PLAYERALREADYDROPPED": "the player to drop was already gone",
+}
+
+
+def failure_reason(status: str | None) -> str | None:
+    """Why a claim failed, in plain words, or None for a status that isn't a failure."""
+    if not status or not status.startswith("FAILED"):
+        return None
+    return FAILURE_REASONS.get(status, "ESPN rejected it (" + status.removeprefix("FAILED_").lower() + ")")
+
+
 # Used only when ESPN sends no status of its own for these types.
 TRADE_FALLBACK_STATUS = {"TRADE_ACCEPT": "ACCEPTED", "TRADE_UPHOLD": "EXECUTED"}
 
@@ -109,13 +127,15 @@ def _transaction_summary(
     if norm_type == "TRADE":
         return _trade_summary(status, items)
     label = TRANSACTION_TYPE_LABELS.get(norm_type, norm_type.title() if norm_type else "Transaction")
-    status_word = (status or "").lower()
+    reason = failure_reason(status)
+    status_word = "failed" if reason else (status or "").lower()
     bid_part = f" (${bid})" if bid else ""
     moves = [f"add {_item_display_name(i)}" for i in items if i["action"] == "ADD"]
     moves += [f"drop {_item_display_name(i)}" for i in items if i["action"] == "DROP"]
     moves += [f"draft {_item_display_name(i)}" for i in items if i["action"] == "DRAFT"]
     body = f": {', '.join(moves)}" if moves else ""
-    return f"{label} {status_word}{bid_part}{body}".strip()
+    because = f" — {reason}" if reason else ""
+    return f"{label} {status_word}{bid_part}{body}{because}".strip()
 
 
 def _shape_transaction(
@@ -138,6 +158,7 @@ def _shape_transaction(
         "proposed": iso_utc(t.get("proposedDate")),
         "processed": iso_utc(t.get("processDate")),
         "bid": bid,
+        "failure_reason": failure_reason(status),
         "items": items,
         "summary": _transaction_summary(norm_type, status, bid, items),
     }
@@ -184,7 +205,9 @@ def _past(ms: Any, now_ms: float) -> bool:
     return isinstance(ms, (int, float)) and 0 < ms <= now_ms
 
 
-def _trade_outcome(rows: list[dict[str, Any]], deadline_ms: Any, now_ms: float) -> str | None:
+def _trade_outcome(
+    rows: list[dict[str, Any]], deadline_ms: Any, now_ms: float, review_ms: float | None = None
+) -> str | None:
     by_type = {r.get("type"): r for r in rows}
     if "TRADE_VETO" in by_type:
         return "VETOED"
@@ -197,6 +220,9 @@ def _trade_outcome(rows: list[dict[str, Any]], deadline_ms: Any, now_ms: float) 
         # Accepted trades run once any review period ends; ESPN marks that with EXECUTED or a past process date.
         if accept.get("status") == "EXECUTED" or _past(accept.get("processDate"), now_ms):
             return "EXECUTED"
+        accepted_at = accept.get("proposedDate")
+        if review_ms is not None and isinstance(accepted_at, (int, float)) and _past(accepted_at + review_ms, now_ms):
+            return "EXECUTED"  # the league's review period ended without a veto
         return "ACCEPTED"
     proposal = by_type.get("TRADE_PROPOSAL") or rows[0]
     raw = proposal.get("status")
@@ -207,7 +233,13 @@ def _trade_outcome(rows: list[dict[str, Any]], deadline_ms: Any, now_ms: float) 
     return "PROPOSED"
 
 
-def merge_trades(transactions: list[dict[str, Any]], *, deadline_ms: Any = None, now_ms: float | None = None) -> list[dict[str, Any]]:
+def merge_trades(
+    transactions: list[dict[str, Any]],
+    *,
+    deadline_ms: Any = None,
+    now_ms: float | None = None,
+    review_ms: float | None = None,
+) -> list[dict[str, Any]]:
     """Replace each trade's several ESPN rows with one row carrying its players and final outcome."""
     import time
 
@@ -221,11 +253,101 @@ def merge_trades(transactions: list[dict[str, Any]], *, deadline_ms: Any = None,
         merged = {
             **first,
             "items": (with_items or first).get("items") or [],
-            "_outcome": _trade_outcome(rows, deadline_ms, now),
+            "_outcome": _trade_outcome(rows, deadline_ms, now, review_ms),
             "processDate": last.get("processDate") or first.get("processDate"),
             "_steps": [r.get("type") for r in rows],
         }
         out.append(merged)
+    return out
+
+
+TRADED_MESSAGE_TYPE = 244
+# How long after a trade row the activity feed's matching "traded" entry may appear.
+ACTIVITY_MATCH_WINDOW_MS = 10 * 24 * 3600 * 1000
+
+
+def _activity_items(topic: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"type": "TRADE", "playerId": m.get("targetId"), "fromTeamId": m.get("from"), "toTeamId": m.get("to")}
+        for m in topic.get("messages") or []
+        if isinstance(m, dict) and m.get("messageTypeId") == TRADED_MESSAGE_TYPE and m.get("targetId") is not None
+    ]
+
+
+def _teams_of(items: list[dict[str, Any]]) -> set[Any]:
+    return {i.get(k) for i in items for k in ("fromTeamId", "toTeamId") if i.get(k)}
+
+
+def fill_trades_from_activity(
+    transactions: list[dict[str, Any]], topics: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Complete merged trade rows from the league activity feed's "traded" entries.
+
+    ESPN's transaction log often has a trade's acceptance without its players (other teams'
+    trades). Each feed entry is one completed trade listing every player with from/to team, so
+    a matched row gets those players and is marked EXECUTED. Feed trades that match no row
+    (their rows are missing from the log entirely) are added as rows of their own.
+    """
+    feed = []
+    for topic in topics or []:
+        items = _activity_items(topic)
+        if items:
+            feed.append({"topic": topic, "items": items, "date": topic.get("date") or 0,
+                         "players": {i["playerId"] for i in items}, "teams": _teams_of(items)})
+    feed.sort(key=lambda f: f["date"])
+    used: set[int] = set()
+
+    def take(row: dict[str, Any]) -> dict[str, Any] | None:
+        traded = [i for i in row.get("items") or [] if i.get("type") == "TRADE"]
+        if traded:  # same players moved: a sure match, whenever it was logged
+            players = {i.get("playerId") for i in traded}
+            for n, f in enumerate(feed):
+                if n not in used and f["players"] == players:
+                    used.add(n)
+                    return f
+            return None
+        start = row.get("proposedDate") or 0
+        team = row.get("teamId")
+        for n, f in enumerate(feed):
+            if n in used or team not in f["teams"]:
+                continue
+            if start - 60_000 <= f["date"] <= start + ACTIVITY_MATCH_WINDOW_MS:
+                used.add(n)
+                return f
+        return None
+
+    out = []
+    trade_rows = sorted(
+        (t for t in transactions if t.get("_outcome") in ("EXECUTED", "ACCEPTED")),
+        key=lambda t: t.get("proposedDate") or 0,
+    )
+    filled: dict[int, dict[str, Any]] = {}
+    for row in trade_rows:
+        match = take(row)
+        if match is not None:
+            others = [i for i in row.get("items") or [] if i.get("type") != "TRADE"]
+            filled[id(row)] = {
+                **row,
+                "items": match["items"] + others,
+                "_outcome": "EXECUTED",
+                "processDate": row.get("processDate") or match["date"] or None,
+            }
+    for t in transactions:
+        out.append(filled.get(id(t), t))
+    for n, f in enumerate(feed):
+        if n in used:
+            continue
+        out.append({
+            "id": f"activity-{f['topic'].get('id')}",
+            "type": "TRADE_ACCEPT",
+            "status": "EXECUTED",
+            "teamId": f["items"][0].get("fromTeamId"),
+            "proposedDate": f["date"] or None,
+            "processDate": f["date"] or None,
+            "items": f["items"],
+            "_outcome": "EXECUTED",
+            "_steps": ["TRADED (league activity feed)"],
+        })
     return out
 
 
@@ -264,9 +386,12 @@ def matching_transactions(
     include_lineup_moves: bool,
     deadline_ms: Any = None,
     now_ms: float | None = None,
+    review_ms: float | None = None,
+    trade_activity: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The transactions the log would show for these filters, newest first."""
-    transactions = drop_resolved_pending(merge_trades(transactions, deadline_ms=deadline_ms, now_ms=now_ms))
+    merged = merge_trades(transactions, deadline_ms=deadline_ms, now_ms=now_ms, review_ms=review_ms)
+    transactions = drop_resolved_pending(fill_trades_from_activity(merged, trade_activity or []))
     if team_id is not None:
         transactions = [t for t in transactions if _transaction_matches_team(t, team_id)]
     if not include_lineup_moves:
@@ -282,15 +407,23 @@ def shape_transactions(
     limit: int = 25,
     include_lineup_moves: bool = False,
     now_ms: float | None = None,
+    trade_activity: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Shape ``mTransactions2`` (+ ``mTeam``, ``mSettings``) into the transaction log, newest first."""
-    deadline_ms = (((league.get("settings") or {}).get("tradeSettings")) or {}).get("deadlineDate")
+    """Shape ``mTransactions2`` (+ ``mTeam``, ``mSettings``) into the transaction log, newest first.
+
+    ``trade_activity`` is the league activity feed's "traded" topics, used to complete trades.
+    """
+    trade_settings = ((league.get("settings") or {}).get("tradeSettings")) or {}
+    hours = trade_settings.get("revisionHours")
+    review_ms = float(hours) * 3600 * 1000 if isinstance(hours, (int, float)) and hours >= 0 else None
     transactions = matching_transactions(
         league.get("transactions") or [],
         team_id=team_id,
         include_lineup_moves=include_lineup_moves,
-        deadline_ms=deadline_ms,
+        deadline_ms=trade_settings.get("deadlineDate"),
         now_ms=now_ms,
+        review_ms=review_ms,
+        trade_activity=trade_activity,
     )[:limit]
     return {
         "week": league.get("scoringPeriodId"),

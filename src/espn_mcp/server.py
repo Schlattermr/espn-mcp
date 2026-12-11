@@ -24,6 +24,7 @@ from espn_mcp.espn import EspnClient, EspnError
 from espn_mcp.filters import (
     FilterError,
     free_agent_filter,
+    POSITION_SLOTS,
     normalize_position,
     sort_by_projection,
     player_card_filter,
@@ -439,7 +440,7 @@ def get_matchup(week: int | None = None) -> dict[str, Any]:
 
 
 @mcp.tool(name="fantasy_get_projections", annotations=_READ_ONLY)
-def get_projections(week: int | None = None) -> dict[str, Any]:
+def get_projections(week: int | None = None, keep_out_of_flex: list[str] | None = None) -> dict[str, Any]:
     """ESPN projections for the user's roster for one NFL week, with a suggested optimal lineup.
 
     Use this for "set my lineup", "start X or Y?", or "who's on bye?". week
@@ -449,18 +450,29 @@ def get_projections(week: int | None = None) -> dict[str, Any]:
     publishes them.
 
     players: every rostered player with slot (current lineup slot), opponent
-    ("@KC" away, "vs KC" home, "BYE", or "NO TEAM" for a player no NFL team employs), kickoff (UTC), and projected (ESPN's
-    points projection for that week; null if ESPN has none). suggested_lineup
+    ("@KC" away, "vs KC" home, "BYE", or "NO TEAM" for a player no NFL team employs), kickoff (UTC),
+    game_state (not_started, in_progress, final; null with no game), points (actual points once the
+    game has kicked off), espn_projection (ESPN's projection for that week; null if none), and
+    projected (the value used for totals and the lineup: actual points once the game is final,
+    otherwise ESPN's projection). Players whose game has kicked off are locked, as on ESPN: they
+    keep their slot and are never suggested to start or sit. suggested_lineup
     fills this league's starting slots (including FLEX/superflex slots and
     their eligibility rules) to maximize projected points; players on IR or
     marked OUT/suspended are never started. changes lists who to start (with
     their suggested slot) and who to sit (with their current slot) to get
     there, plus the projected gain; a continuing starter that merely moves
-    slots appears only in suggested_lineup. Present changes to the user rather
+    slots appears only in suggested_lineup. keep_out_of_flex -- positions (e.g. ["QB"]) the
+    suggestion must never put in a flex-type slot (FLEX, OP/superflex, RB/WR, WR/TE), for
+    league rules ESPN doesn't enforce. Present changes to the user rather
     than the whole table when they ask for lineup advice.
     """
     if week is not None and not 1 <= week <= MAX_WEEK:
         raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
+    excluded = {normalize_position(p) for p in keep_out_of_flex or []}
+    unknown = sorted(excluded - set(POSITION_SLOTS))
+    if unknown:
+        raise ToolError(f"keep_out_of_flex positions must be among {', '.join(POSITION_SLOTS)} (got {', '.join(unknown)}).")
+    excluded = {"D/ST" if p == "D_ST" else p for p in excluded}  # roster rows spell it D/ST
     try:
         client = _get_client()
         league = client.get("mTeam", "mRoster", "mSettings")
@@ -492,6 +504,7 @@ def get_projections(week: int | None = None) -> dict[str, Any]:
             counts,
             season=league.get("seasonId", client.settings.season),
             current_week=current_week,
+            keep_out_of_flex=excluded,
         )
     except (FilterError, EspnError, ConfigError) as e:
         raise ToolError(str(e)) from e
@@ -518,8 +531,8 @@ def get_free_agents(
     leagues rostering them), percent_change (ownership trend -- positive means
     being picked up), rest_of_season_projected (ESPN's projection for the games
     left this season, including this week; the full season before week 1),
-    season_points (scored so far), week_projected / week_points (current NFL week; 0.0 may mean
-    not played yet OR played and scored nothing), and positional_rank (ESPN's
+    season_points (scored so far), week_projected / week_points (current NFL week; week_points
+    is null or 0.0 before the player's game -- ESPN sends either -- so 0.0 alone doesn't mean he played), and positional_rank (ESPN's
     season rank at their position; null if unavailable). Next-week projections
     are not available from this tool.
     """
@@ -607,13 +620,64 @@ def get_transactions(
         index_by_id: dict[int, Any] = {}
         if any(t.get("items") for t in league.get("transactions") or []):
             index_by_id = {p["id"]: p for p in _get_players_index(client)}
+        # The log often lacks the players in other teams' trades; the activity feed has them.
+        trade_activity = client.get_trade_activity()
+        if trade_activity and not index_by_id:
+            index_by_id = {p["id"]: p for p in _get_players_index(client)}
         result = shape_transactions(
-            league, index_by_id, team_id=team_id, limit=limit, include_lineup_moves=include_lineup_moves
+            league,
+            index_by_id,
+            team_id=team_id,
+            limit=limit,
+            include_lineup_moves=include_lineup_moves,
+            trade_activity=trade_activity,
         )
         result["weeks_searched"] = weeks_searched
         return result
     except (EspnError, ConfigError) as e:
         raise ToolError(str(e)) from e
+
+
+def _add_past_projections(client: EspnClient, entry: dict[str, Any], player_id: int, season: int) -> None:
+    """Fill in this season's weekly projections for the weeks a player has played.
+
+    A private league's player card carries only the requested week's projection, so each
+    played week without one is asked for on its own (a few small requests, run in parallel).
+    A week that fails to load just keeps a null projection.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    stats = (entry.get("player") or {}).setdefault("stats", [])
+    have = {s.get("scoringPeriodId") for s in stats if s.get("seasonId") == season and s.get("statSourceId") == 1}
+    played = {
+        s.get("scoringPeriodId")
+        for s in stats
+        if s.get("seasonId") == season and s.get("statSourceId") == 0 and (s.get("scoringPeriodId") or 0) > 0
+    }
+    missing = sorted(w for w in played - have if isinstance(w, int))
+    if not missing:
+        return
+
+    def fetch(week: int) -> list[dict[str, Any]]:
+        fantasy_filter = {
+            "players": {
+                "filterIds": {"value": [player_id]},
+                "filterStatsForTopScoringPeriodIds": {"value": 1, "additionalValue": [f"11{season}{week}"]},
+            }
+        }
+        try:
+            data = client.get("kona_playercard", fantasy_filter=fantasy_filter, scoring_period=week)
+        except EspnError:
+            return []
+        found = (data.get("players") or [{}])[0].get("player") or {}
+        return [
+            s for s in found.get("stats") or []
+            if s.get("seasonId") == season and s.get("statSourceId") == 1 and s.get("scoringPeriodId") == week
+        ][:1]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for found in pool.map(fetch, missing):
+            stats.extend(found)
 
 
 @mcp.tool(name="fantasy_get_player", app=PrefabAppConfig(csp=ResourceCSP(resource_domains=[ESPN_CDN])), annotations=_READ_ONLY)
@@ -659,6 +723,7 @@ def get_player(name: str | None = None, player_id: int | None = None) -> ToolRes
         if not entries:
             raise EspnError(f"ESPN returned no player with id {player_id}.")
         league.setdefault("seasonId", client.settings.season)
+        _add_past_projections(client, entries[0], int(player_id), league["seasonId"])
         profile = shape_player_card(entries[0], league)
         text = json.dumps(profile, ensure_ascii=False, separators=(",", ":"))
         try:  # build AND serialize the card here; a presentation bug must never cost the data

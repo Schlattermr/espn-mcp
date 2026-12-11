@@ -205,8 +205,19 @@ def _stats(stats: Any) -> dict[str, Any]:
         if s is not None:
             val = s.get("displayValue", s.get("value"))
             if val is not None:
-                out[name] = val
+                out[name] = _as_number(val)
     return out
+
+
+_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)$")
+
+
+def _as_number(value: Any) -> Any:
+    """ "10" -> 10, ".615" -> 0.615, "+12" -> 12; anything else ("W3", "10-3", "-") unchanged."""
+    if isinstance(value, str) and _NUMBER.match(value.strip()):
+        text = value.strip().lstrip("+")
+        return float(text) if "." in text else int(text)
+    return value
 
 
 def _num_or(value: Any, default: float) -> float:
@@ -412,7 +423,7 @@ def shape_rankings(data: dict[str, Any], league_key: str) -> dict[str, Any]:
                 "ranks": [
                     {
                         "rank": _d(x).get("current"),
-                        "previous": _d(x).get("previous"),
+                        "previous": _d(x).get("previous") or None,  # ESPN sends 0 for "not ranked last week"
                         "team_id": _d(_d(x).get("team")).get("id"),
                         "team": _ranked_team_name(_d(_d(x).get("team"))),
                         "record": _d(x).get("recordSummary") or _d(_d(x).get("record")).get("summary"),

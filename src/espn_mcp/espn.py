@@ -19,6 +19,10 @@ class EspnAuthError(EspnError):
     """Cookies missing, invalid, or expired."""
 
 
+# kona_league_communication message type for a player moved in a completed trade.
+TRADED_MESSAGE_TYPE = 244
+
+
 class EspnNotFoundError(EspnError):
     """League/season not found."""
 
@@ -63,6 +67,45 @@ class EspnClient:
                 if isinstance(team, dict) and isinstance(team.get(key), str):
                     team[key] = team[key].strip()
         return data
+
+    def get_trade_activity(self, *, page_size: int = 50, max_pages: int = 4) -> list[dict[str, Any]]:
+        """The league activity feed's completed trades ("TRADED" messages), newest first.
+
+        ESPN's transaction log often leaves out the players in other teams' trades; this feed
+        lists every completed trade with each player's from and to team. A league without a
+        message board has no feed (404); that, or any other error, reads as no trades.
+        """
+        topics: list[dict[str, Any]] = []
+        for page in range(max_pages):
+            fantasy_filter = {
+                "topics": {
+                    "filterType": {"value": ["ACTIVITY_TRANSACTIONS"]},
+                    "limit": page_size,
+                    "limitPerMessageSet": {"value": 25},
+                    "offset": page * page_size,
+                    "sortMessageDate": {"sortPriority": 1, "sortAsc": False},
+                    "sortFor": {"sortPriority": 2, "sortAsc": False},
+                    "filterIncludeMessageTypeIds": {"value": [TRADED_MESSAGE_TYPE]},
+                }
+            }
+            headers = {"Accept": "application/json", "X-Fantasy-Filter": json.dumps(fantasy_filter)}
+            try:
+                data = self._request(
+                    f"{self.league_url}/communication/",
+                    [("view", "kona_league_communication")],
+                    headers,
+                    not_found="the league activity feed",
+                )
+            except EspnError:
+                # The feed only adds detail to the transaction log; without it the log still works.
+                break
+            batch = (data or {}).get("topics") if isinstance(data, dict) else None
+            if not isinstance(batch, list):
+                break
+            topics.extend(t for t in batch if isinstance(t, dict))
+            if len(batch) < page_size:
+                break
+        return topics
 
     def get_pro_schedules(self) -> dict[str, Any]:
         """NFL teams with bye weeks and per-week games (league-independent)."""

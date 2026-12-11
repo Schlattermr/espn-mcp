@@ -11,7 +11,7 @@ from espn_mcp import server
 from espn_mcp.espn import EspnClient
 from espn_mcp.server import INSTRUCTIONS
 from espn_mcp.shapes import shape_player_card
-from tests.conftest import LEAGUE_URL, PLAYERS_URL, SEASON_URL
+from tests.conftest import ACTIVITY_URL, LEAGUE_URL, PLAYERS_URL, SEASON_URL
 
 
 @pytest.fixture
@@ -283,7 +283,8 @@ def cached_schedules(pro_schedules_json):
 
 
 @respx.mock
-async def test_get_projections_tool(client, cached_schedules, roster_settings_json, projections_json):
+async def test_get_projections_tool(client, cached_schedules, roster_settings_json, projections_json, monkeypatch):
+    monkeypatch.setattr("espn_mcp.schedules._now_ms", lambda: 0)  # before the fixture's games
     def respond(request):
         views = request.url.params.get_list("view")
         if "kona_player_info" in views:
@@ -630,6 +631,7 @@ async def test_save_settings_accepts_numeric_league_id(league_json, isolated_con
 @respx.mock
 async def test_get_transactions_tool(client, transactions_json, cached_index):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_get_transactions", {})
     assert result.data["week"] == 2
@@ -643,15 +645,17 @@ async def test_get_transactions_tool(client, transactions_json, cached_index):
 @respx.mock
 async def test_get_transactions_reads_every_week_even_with_a_small_limit(client, transactions_json, cached_index):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_get_transactions", {"limit": 2})
     assert len(result.data["transactions"]) == 2 and result.data["weeks_searched"] == [2, 1]
-    assert route.call_count == 2
+    assert route.call_count == 2  # the two weeks; the activity feed is a separate route
 
 
 @respx.mock
 async def test_get_transactions_team_by_name_and_include_lineup_moves(client, transactions_json, cached_index):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
             "fantasy_get_transactions", {"team": "Rival Team", "include_lineup_moves": True}
@@ -662,6 +666,7 @@ async def test_get_transactions_team_by_name_and_include_lineup_moves(client, tr
 @respx.mock
 async def test_get_transactions_team_by_id(client, transactions_json, cached_index):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_get_transactions", {"team": 12})
     assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-trade"]
@@ -670,6 +675,7 @@ async def test_get_transactions_team_by_id(client, transactions_json, cached_ind
 @respx.mock
 async def test_get_transactions_invalid_limit_is_tool_error(client):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="limit must be between 1 and 100"):
             await c.call_tool("fantasy_get_transactions", {"limit": 0})
@@ -681,6 +687,7 @@ async def test_get_transactions_invalid_limit_is_tool_error(client):
 @respx.mock
 async def test_get_transactions_fetches_index_once(client, transactions_json, players_index):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=players_index))
     server.set_players_index_for_tests(None)
     try:
@@ -696,6 +703,7 @@ async def test_get_transactions_fetches_index_once(client, transactions_json, pl
 async def test_get_transactions_skips_index_fetch_when_no_items(client):
     league = {"scoringPeriodId": 1, "teams": [], "transactions": []}
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json={"topics": []}))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=[]))
     server.set_players_index_for_tests(None)
     try:
@@ -815,3 +823,78 @@ async def test_save_settings_write_failure_says_why_and_where(league_json, isola
     assert result.data["ok"] is False
     assert "Permission denied" in err and "PermissionError" in err and str(isolated_config_path.parent) in err
     assert "s2-secret-value" not in err
+
+
+@respx.mock
+async def test_get_transactions_fills_trade_players_from_the_activity_feed(client, cached_index):
+    league = {
+        "scoringPeriodId": 1,
+        "teams": [{"id": 1, "name": "Alpha"}, {"id": 2, "name": "Beta"}],
+        "transactions": [
+            # Another team's accepted trade: ESPN's log has the acceptance but no players.
+            {"id": "acc", "type": "TRADE_ACCEPT", "status": "EXECUTED", "teamId": 1,
+             "proposedDate": 1_000_000, "relatedTransactionId": "prop-not-visible", "items": []},
+        ],
+    }
+    feed = {"topics": [{"id": "x1", "date": 1_000_500, "messages": [
+        {"messageTypeId": 244, "targetId": 3916433, "from": 1, "to": 2},
+        {"messageTypeId": 244, "targetId": 4242335, "from": 2, "to": 1},
+    ]}]}
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(200, json=feed))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_transactions", {"team": 2})
+    (trade,) = result.data["transactions"]
+    assert trade["id"] == "acc" and trade["status"] == "EXECUTED"
+    assert [(i["player_id"], i["from_team"], i["to_team"]) for i in trade["items"]] == [
+        (3916433, "Alpha", "Beta"), (4242335, "Beta", "Alpha")
+    ]
+
+
+@respx.mock
+async def test_get_transactions_without_an_activity_feed(client, transactions_json, cached_index):
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(404, json={}))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_transactions", {})
+    assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-fa", "t-trade"]
+
+
+@respx.mock
+async def test_get_player_fills_past_week_projections_one_week_at_a_time(client):
+    # A private league's card has only the requested week's projection: week 13 comes back
+    # without one, so the tool asks for week 13 on its own.
+    def card(stats):
+        return {"seasonId": 2026, "scoringPeriodId": 14, "teams": [],
+                "players": [{"id": 7, "player": {"id": 7, "fullName": "Wide Out", "defaultPositionId": 3,
+                                                  "proTeamId": 16, "stats": stats}}]}
+
+    main = card([
+        {"seasonId": 2026, "scoringPeriodId": 13, "statSourceId": 0, "appliedTotal": 40.9, "stats": {}},
+        {"seasonId": 2026, "scoringPeriodId": 14, "statSourceId": 0, "appliedTotal": 15.3, "stats": {}},
+        {"seasonId": 2026, "scoringPeriodId": 14, "statSourceId": 1, "appliedTotal": 19.79, "stats": {}},
+    ])
+    week13 = card([{"seasonId": 2026, "scoringPeriodId": 13, "statSourceId": 1, "appliedTotal": 18.34, "stats": {}}])
+
+    def respond(request):
+        views = request.url.params.get_list("view")
+        if views == ["mStatus"]:
+            return httpx.Response(200, json={"scoringPeriodId": 14})
+        if request.url.params.get("scoringPeriodId") == "13":
+            return httpx.Response(200, json=week13)
+        return httpx.Response(200, json=main)
+
+    respx.get(LEAGUE_URL).mock(side_effect=respond)
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_player", {"player_id": 7})
+    log = {g["week"]: g["projected"] for g in json.loads(result.content[0].text)["game_log"] if g["season"] == 2026}
+    assert log == {14: 19.79, 13: 18.34}
+
+
+@respx.mock
+async def test_get_transactions_still_works_when_the_activity_feed_errors(client, transactions_json, cached_index):
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
+    respx.get(ACTIVITY_URL).mock(return_value=httpx.Response(500, text="boom"))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool("fantasy_get_transactions", {})
+    assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-fa", "t-trade"]

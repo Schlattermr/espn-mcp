@@ -135,6 +135,10 @@ def build_row(
         "opponent": context["opponent"],
         "trend": trend,
     }
+    if context.get("game_state") in ("in_progress", "final"):
+        # This week's projection no longer says anything once his game has kicked off.
+        trend["signals"] = [x for x in trend["signals"] if not x.startswith("ESPN projects")]
+        trend["signals"].append("this week's game " + ("is over" if context["game_state"] == "final" else "is under way"))
     if context["opponent"] == "BYE":
         trend["signals"].append("bye week")
     elif context["opponent"] == "NO TEAM":

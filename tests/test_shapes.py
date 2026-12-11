@@ -454,7 +454,7 @@ def _proj_args(roster_settings_json, projections_json, pro_schedules_json):
 
 
 def test_shape_projections_rows_and_lineup(roster_settings_json, projections_json, pro_schedules_json):
-    out = shapes.shape_projections(*_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, current_week=1)
+    out = shapes.shape_projections(*_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, current_week=1, now_ms=0)
     assert out["week"] == 2 and out["current_week"] == 1
     names = [p["name"] for p in out["players"]]
     assert names == ["QB One", "RB One", "WR One", "WR Two", "TE One", "Def One", "Kicker One", "WR Bench"]
@@ -462,7 +462,8 @@ def test_shape_projections_rows_and_lineup(roster_settings_json, projections_jso
     assert rb == {
         "player_id": 4242335, "name": "RB One", "position": "RB", "pro_team": "IND",
         "injury_status": "ACTIVE", "slot": "RB", "opponent": "@KC",
-        "kickoff": "2026-09-21T00:20:00Z", "projected": 17.68,
+        "kickoff": "2026-09-21T00:20:00Z", "game_state": "not_started", "points": None,
+        "espn_projection": 17.68, "projected": 17.68,
     }
     assert out["players"][5]["opponent"] == "vs NO"
     assert out["current_total"] == 92.76
@@ -472,7 +473,7 @@ def test_shape_projections_rows_and_lineup(roster_settings_json, projections_jso
         ("D/ST", "Def One"), ("K", "Kicker One"), ("FLEX", "WR Bench"),
     ]
     assert out["changes"] == {
-        "start": [{"slot": "FLEX", "player_id": 3916433, "name": "WR Bench", "projected": 10.02}],
+        "start": [{"slot": "FLEX", "player_id": 3916433, "name": "WR Bench", "projected": 10.02, "game_state": "not_started"}],
         "sit": [],
         "gain": 10.02,
     }
@@ -483,7 +484,7 @@ def test_shape_projections_bye_and_missing_projection(roster_settings_json, proj
         if team["id"] == 11:
             team["byeWeek"] = 2
     projections_json["players"] = [p for p in projections_json["players"] if p["id"] != 4361050]  # drop TE
-    out = shapes.shape_projections(*_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, current_week=1)
+    out = shapes.shape_projections(*_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, current_week=1, now_ms=0)
     rb = next(p for p in out["players"] if p["name"] == "RB One")
     assert rb["opponent"] == "BYE" and rb["kickoff"] is None
     te = next(p for p in out["players"] if p["name"] == "TE One")
@@ -504,7 +505,7 @@ def test_shape_projections_ignores_prior_season_stats_listed_first(
     for p in projections_json["players"]:
         p["player"]["stats"].insert(0, {"seasonId": 2025, "scoringPeriodId": 2, "statSourceId": 1, "appliedTotal": 99.9})
     out = shapes.shape_projections(
-        *_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026
+        *_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, now_ms=0
     )
     assert next(p for p in out["players"] if p["name"] == "RB One")["projected"] == 17.68
 
@@ -904,3 +905,68 @@ def test_find_matchup_beyond_the_listed_schedule_does_not_claim_the_season_ended
     with pytest.raises(EspnError, match="no matchups for week 15 yet") as e:
         shapes.find_matchup(league, 1, 15)
     assert "ends" not in str(e.value)
+
+
+def test_projections_use_actual_points_once_a_game_is_final_and_lock_started_players(
+    roster_settings_json, projections_json, pro_schedules_json
+):
+    # RB One's week 2 game is over: he scored 3.0, not his 17.68 projection, and can't be benched.
+    for p in projections_json["players"]:
+        if p["player"]["fullName"] == "RB One":
+            p["player"]["stats"].append({"seasonId": 2026, "scoringPeriodId": 2, "statSourceId": 0, "appliedTotal": 3.0})
+    out = shapes.shape_projections(
+        *_proj_args(roster_settings_json, projections_json, pro_schedules_json), season=2026, now_ms=4_000_000_000_000
+    )
+    rb = next(p for p in out["players"] if p["name"] == "RB One")
+    assert (rb["game_state"], rb["points"], rb["espn_projection"], rb["projected"]) == ("final", 3.0, 17.68, 3.0)
+    # Every game in the fixture is over, so nobody can be moved and nothing is suggested.
+    assert out["changes"]["start"] == [] and out["changes"]["sit"] == []
+    assert out["current_total"] == out["suggested_total"]
+
+
+def test_accepted_trade_executes_once_the_review_period_ends():
+    rows = [{"id": "p", "type": "TRADE_PROPOSAL", "teamId": 1, "proposedDate": 1,
+             "items": [{"type": "TRADE", "playerId": 5, "fromTeamId": 1, "toTeamId": 2}]},
+            {"id": "a", "type": "TRADE_ACCEPT", "status": "ACCEPTED", "teamId": 2, "proposedDate": 1000,
+             "relatedTransactionId": "p", "items": []}]
+    league = {"transactions": rows, "teams": TEAMS, "settings": {"tradeSettings": {"revisionHours": 24}}}
+    day = 24 * 3600 * 1000
+    before = shapes.shape_transactions(league, {}, now_ms=1000 + day - 1)["transactions"][0]["status"]
+    after = shapes.shape_transactions(league, {}, now_ms=1000 + day + 1)["transactions"][0]["status"]
+    assert (before, after) == ("ACCEPTED", "EXECUTED")
+
+
+def test_feed_trade_missing_from_the_log_gets_its_own_row():
+    feed = [{"id": "t9", "date": 5000, "messages": [
+        {"messageTypeId": 244, "targetId": 5, "from": 1, "to": 2},
+        {"messageTypeId": 244, "targetId": 6, "from": 2, "to": 1}]}]
+    out = shapes.shape_transactions({"transactions": [], "teams": TEAMS}, {}, now_ms=NOW, trade_activity=feed)
+    (row,) = out["transactions"]
+    assert row["id"] == "activity-t9" and row["type"] == "TRADE" and row["status"] == "EXECUTED"
+    assert {i["player_id"] for i in row["items"]} == {5, 6}
+
+
+def test_trade_with_players_matches_its_feed_entry_and_adds_no_duplicate():
+    rows = [{"id": "p", "type": "TRADE_PROPOSAL", "teamId": 1, "proposedDate": 1,
+             "items": [{"type": "TRADE", "playerId": 5, "fromTeamId": 1, "toTeamId": 2}]},
+            {"id": "a", "type": "TRADE_ACCEPT", "status": "EXECUTED", "teamId": 2, "proposedDate": 10,
+             "relatedTransactionId": "p", "items": []}]
+    feed = [{"id": "t1", "date": 20, "messages": [{"messageTypeId": 244, "targetId": 5, "from": 1, "to": 2}]}]
+    out = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW, trade_activity=feed)
+    assert [t["id"] for t in out["transactions"]] == ["p"]
+
+
+def test_failed_claim_gives_a_plain_reason():
+    rows = [{"id": "w", "type": "WAIVER", "status": "FAILED_INVALIDPLAYERSOURCE", "teamId": 1, "proposedDate": 1,
+             "items": [{"type": "ADD", "playerId": 5, "fromTeamId": 0, "toTeamId": 1}]}]
+    (t,) = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"]
+    assert t["failure_reason"].startswith("the player was no longer available")
+    assert t["summary"] == "Waiver claim failed: add player 5 — the player was no longer available, usually because another team claimed him first"
+
+
+def test_projections_can_keep_a_position_out_of_flex_slots(roster_settings_json, projections_json, pro_schedules_json):
+    args = _proj_args(roster_settings_json, projections_json, pro_schedules_json)
+    allowed = shapes.shape_projections(*args, season=2026, now_ms=0)
+    assert ("FLEX", "WR Bench") in [(r["slot"], r["name"]) for r in allowed["suggested_lineup"]]
+    kept_out = shapes.shape_projections(*args, season=2026, now_ms=0, keep_out_of_flex={"WR"})
+    assert all(not (r["slot"] == "FLEX" and r["name"].startswith("WR")) for r in kept_out["suggested_lineup"])

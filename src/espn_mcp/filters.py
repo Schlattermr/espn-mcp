@@ -44,22 +44,25 @@ def free_agent_filter(
     For ``sort="projected"`` this asks for the PROJECTION_POOL most-rostered players instead of
     ``limit``; the caller sorts them by rest-of-season projection (see :func:`sort_by_projection`).
     """
+    problems = []
     if not 1 <= limit <= MAX_LIMIT:
-        raise FilterError(f"limit must be between 1 and {MAX_LIMIT} (got {limit}).")
+        problems.append(f"limit must be between 1 and {MAX_LIMIT} (got {limit}).")
     if sort not in SORTS:
-        raise FilterError(f"sort must be one of {', '.join(SORTS)} (got {sort!r}).")
+        problems.append(f"sort must be one of {', '.join(SORTS)} (got {sort!r}).")
+    slot = None
+    if position is not None:
+        slot = POSITION_SLOTS.get(normalize_position(position))
+        if slot is None:
+            problems.append(f"position must be one of {', '.join(POSITION_SLOTS)} (got {position!r}).")
+    if problems:  # report every bad argument at once
+        raise FilterError(" ".join(problems))
 
     players: dict[str, Any] = {
         "filterStatus": {"value": ["FREEAGENT", "WAIVERS"]},
         "limit": PROJECTION_POOL if sort == "projected" else limit,
     }
 
-    if position is not None:
-        slot = POSITION_SLOTS.get(normalize_position(position))
-        if slot is None:
-            raise FilterError(
-                f"position must be one of {', '.join(POSITION_SLOTS)} (got {position!r})."
-            )
+    if slot is not None:
         players["filterSlotIds"] = {"value": [slot]}
 
     players["sortPercOwned"] = {"sortPriority": 1, "sortAsc": False}

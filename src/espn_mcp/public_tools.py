@@ -30,6 +30,16 @@ def _league(name: str) -> League:
     return resolve_league(name)
 
 
+def latest_tournament_year(today: dt.date) -> int:
+    """The most recent NCAA tournament's year: it is played in March and early April."""
+    return today.year if today.month >= 3 else today.year - 1
+
+
+def next_tournament_year(today: dt.date) -> int:
+    """The tournament to prepare for: this year's until it ends in April, then next year's."""
+    return today.year if today.month <= 4 else today.year + 1
+
+
 def register(mcp: FastMCP) -> None:
     @mcp.tool(name="espn_list_leagues", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def list_leagues() -> dict[str, Any]:
@@ -198,7 +208,7 @@ def register(mcp: FastMCP) -> None:
         """March Madness: every NCAA tournament game for a season, grouped by round and region.
 
         gender -- "men" or "women". season -- the year the tournament is played (default: the
-        current calendar year). Each game has seeds (when ESPN provides them), scores, winner,
+        most recent tournament: this year's from March on, last year's in January and February). Each game has seeds (when ESPN provides them), scores, winner,
         status (pre/in/post), region, venue, broadcasts. Rounds are ordered by first tipoff.
         Games ESPN hasn't scheduled yet (later rounds, before earlier ones finish) won't appear.
         """
@@ -207,7 +217,7 @@ def register(mcp: FastMCP) -> None:
             g = str(gender or "").strip().lower()
             if g not in ("men", "women"):
                 raise public.PublicError('gender must be "men" or "women".')
-            year = public.validate_season(season) or dt.date.today().year
+            year = public.validate_season(season) or latest_tournament_year(dt.date.today())
             lg = _league("mens-college-basketball" if g == "men" else "womens-college-basketball")
             data = public.tournament_scoreboard(lg, year=year, group=NCAA_TOURNAMENT_GROUP)
             return shapes.shape_tournament(data, g, year)
@@ -220,7 +230,9 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """March Madness bracket research: this season's field plus every prior tournament's trends.
 
-        Read-only analysis input -- it does not pick or fill anything. Returns:
+        Read-only analysis input -- it does not pick or fill anything. season -- the tournament to
+        prepare for (default: the next one; from May on that is next year's, so the tournament just
+        played counts as history). Returns:
         history -- for the last `history_years` completed tournaments (men's 2009 onward, women's 2003
         onward; cancelled 2020 skipped): upset rate per round, per-seed win rate in each round, head-to-head
         seed matchup records (e.g. "5v12": games, favorite_wins, upset_pct), average
@@ -237,7 +249,7 @@ def register(mcp: FastMCP) -> None:
             g = str(gender or "").strip().lower()
             if g not in ("men", "women"):
                 raise public.PublicError('gender must be "men" or "women".')
-            year = public.validate_season(season) or dt.date.today().year
+            year = public.validate_season(season) or next_tournament_year(dt.date.today())
             if not isinstance(history_years, int) or isinstance(history_years, bool) or not 1 <= history_years <= 25:
                 raise public.PublicError("history_years must be between 1 and 25.")
             lg = _league("mens-college-basketball" if g == "men" else "womens-college-basketball")

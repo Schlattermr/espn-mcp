@@ -163,7 +163,7 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `fantasy_get_my_team` — your record, points, and roster with lineup slots.
 - `fantasy_get_team` — any other team's roster by id, name, or abbreviation.
 - `fantasy_get_matchup` — head-to-head for the current (or any) week with per-player points.
-- `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes.
+- `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes. Players whose game is over count their actual points, players whose game has started stay where they are, and `keep_out_of_flex` (e.g. `["QB"]`) honors league rules ESPN doesn't enforce.
 - `fantasy_get_free_agents` — available players by position, sorted by % rostered or projection.
 - `fantasy_get_transactions` — the season's adds, drops, trades and waiver claims, newest first: one row per trade with its outcome, and pending claims shown until they run.
 - `fantasy_analyze_roster` — **trend analysis**: every player on your roster with season avg, median,
