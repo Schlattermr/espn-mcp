@@ -30,6 +30,7 @@ Safety rules enforced here
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
@@ -147,6 +148,35 @@ def _replace_with_retry(src: str, dst: Path) -> None:
             if attempt == REPLACE_ATTEMPTS - 1:
                 raise
             _sleep(0.05 * 2**attempt)  # 0.05 .. 0.8 s, ~1.5 s in total
+        except OSError as e:
+            if not _is_cross_device(e):
+                raise
+            _copy_into_place(src, dst)
+            return
+
+
+def _is_cross_device(e: OSError) -> bool:
+    """True for "cannot move the file to a different disk drive".
+
+    Windows' packaged-app (MSIX) file virtualization can put a new file in the app's private copy
+    of %LOCALAPPDATA% while the destination resolves to the real folder, so a rename within one
+    folder fails as if it crossed drives (ERROR_NOT_SAME_DEVICE = 17, errno EXDEV).
+    """
+    return getattr(e, "winerror", None) == 17 or e.errno == errno.EXDEV
+
+
+def _copy_into_place(src: str, dst: Path) -> None:
+    """Fallback for a refused rename: write the bytes into ``dst`` directly, then drop ``src``."""
+    data = Path(src).read_bytes()
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.unlink(src)
+    except OSError:
+        pass  # a stray temp file holds no secret that isn't also in dst
 
 
 def _write_file(values: dict[str, str]) -> Path:

@@ -324,7 +324,7 @@ wheels = [
 
 [[package]]
 name = "espn-mcp"
-version = "0.2.4"
+version = "0.2.5"
 source = { editable = "." }
 dependencies = [
     { name = "fastmcp", extra = ["apps"] },

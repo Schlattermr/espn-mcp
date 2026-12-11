@@ -348,3 +348,36 @@ def test_write_gives_up_after_retries_and_leaves_no_temp_file(isolated_config_pa
     with pytest.raises(PermissionError):
         settings_store._write_file({"ESPN_LEAGUE_ID": "42"})
     assert not list(isolated_config_path.parent.glob(".config-*.tmp"))
+
+
+@pytest.mark.parametrize("make_error", [
+    lambda: OSError(18, "Invalid cross-device link"),  # POSIX EXDEV
+    lambda: _winerror_17(),                             # Windows packaged-app virtualization
+])
+def test_write_falls_back_to_copy_when_rename_crosses_devices(isolated_config_path, monkeypatch, make_error):
+    import errno as _errno
+
+    def refused(src, dst):
+        raise make_error()
+
+    monkeypatch.setattr(settings_store.os, "replace", refused)
+    settings_store._write_file({"ESPN_LEAGUE_ID": "42"})
+    assert json.loads(isolated_config_path.read_text())["ESPN_LEAGUE_ID"] == "42"
+    assert not list(isolated_config_path.parent.glob(".config-*.tmp"))
+    settings_store._write_file({"ESPN_LEAGUE_ID": "43"})  # overwriting an existing file works too
+    assert json.loads(isolated_config_path.read_text())["ESPN_LEAGUE_ID"] == "43"
+
+
+def _winerror_17():
+    e = OSError(0, "The system cannot move the file to a different disk drive")
+    e.winerror = 17
+    return e
+
+
+def test_write_still_raises_other_os_errors(isolated_config_path, monkeypatch):
+    def broken(src, dst):
+        raise OSError(5, "I/O error")
+
+    monkeypatch.setattr(settings_store.os, "replace", broken)
+    with pytest.raises(OSError):
+        settings_store._write_file({"ESPN_LEAGUE_ID": "42"})
