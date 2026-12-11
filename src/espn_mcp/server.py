@@ -270,8 +270,21 @@ def save_settings(espn_s2: str = "", swid: str = "", league_id: str | int = "") 
         return {"ok": False, "error": no_template(str(e))}
     try:
         saved = settings_store.save({"ESPN_S2": espn_s2, "ESPN_SWID": swid, "ESPN_LEAGUE_ID": league_id})
-    except (StorageError, OSError) as e:
-        return {"ok": False, "error": str(e) if isinstance(e, StorageError) else "Couldn't write the settings file."}
+    except StorageError as e:
+        return {"ok": False, "error": str(e)}
+    except OSError as e:
+        # Say why and where (no secret is ever part of an OSError here), so the user can fix it.
+        folder = settings_store.config_path().parent
+        reason = e.strerror or type(e).__name__
+        logger.warning("Saving settings failed: %s (%s) in %s", reason, type(e).__name__, folder)
+        return {
+            "ok": False,
+            "error": no_template(
+                f"Your cookies work, but the settings file couldn't be written: {reason} ({type(e).__name__}) "
+                f"in {folder}. Nothing was saved. Check that this folder exists and is writable, or enter the "
+                "values in the extension's settings in Claude Desktop instead."
+            ),
+        }
     _reset_client()
     return {
         "ok": True,

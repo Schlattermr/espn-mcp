@@ -782,3 +782,24 @@ def test_scoring_period_for_matchup():
     league["scoringPeriodId"] = 18
     assert scoring_period_for_matchup(league, 15) == 16  # past multi-week matchup: its last week
     assert scoring_period_for_matchup({}, 7) == 7  # no map: matchup period == NFL week
+
+
+@respx.mock
+async def test_save_settings_write_failure_says_why_and_where(league_json, isolated_config_path, monkeypatch, no_client):
+    monkeypatch.setattr("espn_mcp.config.load_local_dotenv", lambda *a, **k: None)
+    monkeypatch.setenv("ESPN_SEASON", "2026")
+
+    def denied(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("espn_mcp.settings_store._write_file", denied)
+    respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
+    async with Client(server.mcp) as c:
+        result = await c.call_tool(
+            "fantasy_save_settings",
+            {"espn_s2": "s2-secret-value", "swid": "{ABCDEF12-3456-7890-ABCD-EF1234567890}", "league_id": "4242"},
+        )
+    err = result.data["error"]
+    assert result.data["ok"] is False
+    assert "Permission denied" in err and "PermissionError" in err and str(isolated_config_path.parent) in err
+    assert "s2-secret-value" not in err
