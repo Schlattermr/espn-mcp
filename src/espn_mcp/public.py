@@ -19,6 +19,7 @@ SITE_V2 = "https://site.api.espn.com/apis/v2/sports"
 # Cache lifetimes (seconds): live scores stay fresh, slow-moving data is reused.
 TTL_LIVE = 20.0
 TTL_SLOW = 300.0
+TTL_HISTORY = 86400.0  # completed seasons never change
 
 
 class PublicError(Exception):
@@ -111,11 +112,16 @@ def scoreboard(league: League, *, date: str | None, group: int | None, limit: in
     return _fetch(f"{_base(league)}/scoreboard", params, TTL_LIVE)
 
 
-def tournament_scoreboard(league: League, *, year: int, group: int) -> dict[str, Any]:
+def tournament_scoreboard(league: League, *, year: int, group: int, ttl: float = TTL_LIVE) -> dict[str, Any]:
     """Every game of a season's group (e.g. the whole NCAA tournament) in one call: ``dates=<year>``."""
     return _fetch(
-        f"{_base(league)}/scoreboard", [("dates", str(year)), ("groups", str(group)), ("limit", "400")], TTL_LIVE
+        f"{_base(league)}/scoreboard", [("dates", str(year)), ("groups", str(group)), ("limit", "400")], ttl
     )
+
+
+def team_statistics(league: League, team_id: str, season: int | None) -> dict[str, Any]:
+    params = [("season", str(season))] if season else []
+    return _fetch(f"{_base(league)}/teams/{quote(team_id, safe='')}/statistics", params, TTL_SLOW)
 
 
 def teams(league: League, *, limit: int) -> dict[str, Any]:

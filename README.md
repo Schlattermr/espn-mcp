@@ -127,6 +127,11 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results.
 - `espn_news` — recent headlines.
 - `espn_rankings` — AP Top 25 / Coaches Poll and similar (college leagues).
+- `espn_bracket_analysis` — **bracket research (read-only, never picks for you)**: every prior
+  tournament since 2009 (men) / 2003 (women) boiled down to upset rates by round, per-seed win
+  rates, seed-vs-seed matchup records, champions and Final Four seeds, plus this season's field with
+  records and season averages. Takes ~15 s on first run (results are cached).
+- `espn_team_stats` — a team's season averages (points, shooting %, rebounds, assists, ...).
 - `espn_ncaa_tournament` — **March Madness**: every game of the men's or women's tournament
   for a season, grouped by round and region, with seeds, scores and status.
 

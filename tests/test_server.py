@@ -522,6 +522,7 @@ async def test_all_tools_registered(client):
         "fantasy_get_team", "fantasy_get_transactions", "fantasy_save_settings", "fantasy_setup", "fantasy_whoami",
         "espn_game", "espn_list_leagues", "espn_ncaa_tournament", "espn_news", "espn_rankings",
         "espn_scoreboard", "espn_standings", "espn_team", "espn_team_schedule", "espn_teams",
+        "espn_team_stats", "espn_bracket_analysis",
     ])
 
 

@@ -364,3 +364,26 @@ def shape_rankings(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     return {"league": league_key, "polls": polls}
 
 
+
+
+# --- team season statistics ---------------------------------------------------------------------
+
+_TEAM_STAT_WHITELIST = (
+    "gamesPlayed", "avgPoints", "fieldGoalPct", "threePointFieldGoalPct", "freeThrowPct",
+    "avgRebounds", "avgAssists", "avgTurnovers", "assistTurnoverRatio", "avgSteals", "avgBlocks",
+)
+
+
+def shape_team_season_stats(data: dict[str, Any]) -> dict[str, Any]:
+    """Flatten ESPN's category lists into one {stat: value} map (whitelisted; numbers where parseable)."""
+    flat: dict[str, Any] = {}
+    for cat in _l(_d(_d(_d(data).get("results")).get("stats")).get("categories")):
+        for st in _l(_d(cat).get("stats")):
+            st = _d(st)
+            if st.get("name") in _TEAM_STAT_WHITELIST:
+                raw = st.get("displayValue")
+                try:
+                    flat[st["name"]] = float(str(raw).replace(",", ""))
+                except (TypeError, ValueError):
+                    flat[st["name"]] = raw
+    return {"season": data.get("season") if isinstance(data.get("season"), (int, str)) else None, "stats": flat}

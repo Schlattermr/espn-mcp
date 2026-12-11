@@ -65,7 +65,14 @@ its event_id feeds espn_game for a box score, leaders and scoring plays.
 espn_standings, espn_teams, espn_team, espn_team_schedule, espn_news and
 espn_rankings (AP/Coaches polls and similar) cover the rest. For March Madness use
 espn_ncaa_tournament (gender "men" or "women", optional season): games grouped by
-round and region with seeds, scores and status. Always use these tools for current
+round and region with seeds, scores and status. For bracket research call
+espn_bracket_analysis once: it returns every prior tournament's trends (men's from 2009,
+women's from 2003: upset rates by round, per-seed win rates, seed-vs-seed matchup
+records, champions and Final Four seeds) plus this season's field with records and
+season averages. Use it to give pick-by-pick inferences and upset candidates with the
+numbers behind them; be clear which are strong signals versus small samples, and
+remember seeds/records are the only strength data ESPN's feed carries (no KenPom/NET).
+espn_team_stats gives any team's season averages. Always use these tools for current
 facts rather than answering from memory.
 
 FANTASY FOOTBALL TOOLS (private league)

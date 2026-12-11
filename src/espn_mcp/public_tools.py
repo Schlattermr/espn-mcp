@@ -9,7 +9,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from espn_mcp import public, public_shapes as shapes
+from espn_mcp import bracket, public, public_shapes as shapes
 from espn_mcp.catalog import LEAGUES, CatalogError, League, resolve_league
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -125,6 +125,20 @@ def register(mcp: FastMCP) -> None:
 
         return _guard(run)
 
+    @mcp.tool(name="espn_team_stats", annotations=_READ_ONLY)
+    def team_stats(league: str, team: str, season: int | None = None) -> dict[str, Any]:
+        """A team's season averages (points, shooting %, rebounds, assists, turnovers, ...).
+
+        Most useful for college basketball; availability varies by league. team -- id or abbreviation.
+        """
+
+        def run() -> dict[str, Any]:
+            lg = _league(league)
+            data = public.team_statistics(lg, public.validate_team(team), public.validate_season(season))
+            return {"league": lg.key, "team": team, **shapes.shape_team_season_stats(data)}
+
+        return _guard(run)
+
     @mcp.tool(name="espn_news", annotations=_READ_ONLY)
     def news(league: str, limit: int = 10) -> dict[str, Any]:
         """Recent ESPN headlines for a league (headline, description, published, link). limit -- 1 to 50.
@@ -166,5 +180,36 @@ def register(mcp: FastMCP) -> None:
             lg = _league("mens-college-basketball" if g == "men" else "womens-college-basketball")
             data = public.tournament_scoreboard(lg, year=year, group=NCAA_TOURNAMENT_GROUP)
             return shapes.shape_tournament(data, g, year)
+
+        return _guard(run)
+
+    @mcp.tool(name="espn_bracket_analysis", annotations=_READ_ONLY)
+    def bracket_analysis(
+        gender: str = "men", season: int | None = None, history_years: int = 25, include_team_stats: bool = True
+    ) -> dict[str, Any]:
+        """March Madness bracket research: this season's field plus every prior tournament's trends.
+
+        Read-only analysis input -- it does not pick or fill anything. Returns:
+        history -- for the last `history_years` completed tournaments (men's 2009 onward, women's 2003
+        onward; cancelled 2020 skipped): upset rate per round, per-seed win rate in each round, head-to-head
+        seed matchup records (e.g. "5v12": games, favorite_wins, upset_pct), average
+        double-digit seeds in the Sweet 16, champions and Final Four seeds by year.
+        current -- this season's games by round and region with seeds, records and (when
+        include_team_stats) each team's season averages (ppg, FG%, 3P%, FT%, rebounds,
+        assists, turnovers, steals, blocks), plus each first-round game's seed-matchup history.
+        If the field isn't set yet (before Selection Sunday), current is empty and history
+        is still returned. Use the numbers to reason about likely winners and upset picks; seeds
+        are the only strength signal ESPN's feed carries besides records and these averages.
+        """
+
+        def run() -> dict[str, Any]:
+            g = str(gender or "").strip().lower()
+            if g not in ("men", "women"):
+                raise public.PublicError('gender must be "men" or "women".')
+            year = public.validate_season(season) or dt.date.today().year
+            if not isinstance(history_years, int) or isinstance(history_years, bool) or not 1 <= history_years <= 25:
+                raise public.PublicError("history_years must be between 1 and 25.")
+            lg = _league("mens-college-basketball" if g == "men" else "womens-college-basketball")
+            return bracket.analyze(lg, g, year, history_years, include_team_stats)
 
         return _guard(run)
