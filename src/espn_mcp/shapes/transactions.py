@@ -159,9 +159,12 @@ def _shape_transaction(
         "processed": iso_utc(t.get("processDate")),
         "bid": bid,
         "failure_reason": failure_reason(status),
+        "espn_status": t.get("status"),
         "items": items,
         "summary": _transaction_summary(norm_type, status, bid, items),
     }
+    if out["failure_reason"]:
+        out["status"] = "FAILED"  # ESPN's FAILED_* code stays in espn_status
     if t.get("_steps"):
         out["trade_steps"] = t["_steps"]
     return out

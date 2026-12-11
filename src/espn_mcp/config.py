@@ -115,3 +115,10 @@ def candidate_settings(espn_s2: str, swid: str, league_id: int) -> Settings:
         season=_int("ESPN_SEASON", season_raw) if season_raw else dt.date.today().year,
         team_id=_int("ESPN_TEAM_ID", team_raw) if team_raw else None,
     )
+
+
+def default_keep_out_of_flex() -> list[str]:
+    """Positions the user's league keeps out of flex slots, from the extension setting
+    ESPN_KEEP_OUT_OF_FLEX (comma-separated, e.g. "QB"); empty when unset."""
+    raw = _env("ESPN_KEEP_OUT_OF_FLEX") or ""
+    return [p.strip() for p in raw.split(",") if p.strip()]

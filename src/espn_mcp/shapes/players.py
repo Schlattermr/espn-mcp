@@ -50,6 +50,13 @@ def _adp(ownership: dict[str, Any]) -> float | None:
     return None if adp is None or adp == ADP_PLACEHOLDER or adp <= 0 else adp
 
 
+def _latest_weekly_outlook(player: dict[str, Any]) -> tuple[int | None, str | None]:
+    """ESPN's most recent weekly outlook as (week, text), or (None, None)."""
+    by_week = ((player.get("outlooks") or {}) if isinstance(player.get("outlooks"), dict) else {}).get("outlooksByWeek") or {}
+    weeks = sorted((int(w) for w, text in by_week.items() if str(w).isdigit() and text), reverse=True)
+    return (weeks[0], by_week[str(weeks[0])]) if weeks else (None, None)
+
+
 def _game_log(player: dict[str, Any], season: int) -> list[dict[str, Any]]:
     seasons = {season, season - 1}
     projections = {
@@ -68,6 +75,9 @@ def _game_log(player: dict[str, Any], season: int) -> list[dict[str, Any]]:
                 "week": week,
                 "points": _round(s.get("appliedTotal")),
                 "projected": projections.get((year, week)),
+                # ESPN's games-played stat is set only for weeks he took the field; a 0.0 week without it
+                # was a game he missed (inactive or injured).
+                "played": bool((s.get("stats") or {}).get(GAMES_PLAYED_STAT)),
                 "stats": shape_stat_line(s.get("stats")),
             }
         )
@@ -125,7 +135,9 @@ def shape_player_card(entry: dict[str, Any], league: dict[str, Any]) -> dict[str
             "positional_rank": rank,
         },
         "last_season": {"year": season - 1, "points": last_points} if last_points is not None else None,
-        "outlook": player.get("seasonOutlook") or None,
+        # ESPN's weekly write-up is current; the season outlook is written before the season starts.
+        "outlook": _latest_weekly_outlook(player)[1] or player.get("seasonOutlook") or None,
+        "outlook_week": _latest_weekly_outlook(player)[0],  # null: the outlook is the preseason one
         "game_log": _game_log(player, season),
     }
 
@@ -242,3 +254,24 @@ def shape_comparison(
             }
         )
     return rows
+
+
+def mark_missed_weeks(profile: dict[str, Any], *, bye_week: int | None, current_week: int | None) -> None:
+    """Add a row for each finished week of this season with no ESPN entry: his bye, or a game missed.
+
+    ``bye_week`` is his current NFL team's bye (a player traded mid-season may have had another).
+    """
+    season = (profile.get("season") or {}).get("year")
+    log = profile.get("game_log") or []
+    if not isinstance(current_week, int) or not isinstance(season, int):
+        return
+    have = {r["week"] for r in log if r.get("season") == season}
+    for week in range(1, current_week):
+        if week not in have:
+            log.append({
+                "season": season, "week": week, "points": None, "projected": None, "played": False,
+                "missed": "bye week" if week == bye_week else "no game recorded (did not play)",
+                "stats": {},
+            })
+    log.sort(key=lambda r: (r["season"], r["week"]), reverse=True)
+    profile["bye_week"] = bye_week

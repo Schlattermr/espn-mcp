@@ -48,6 +48,7 @@ from espn_mcp.shapes.players import (  # noqa: F401
     shape_comparison,
     shape_free_agent,
     shape_player_card,
+    mark_missed_weeks,
 )
 from espn_mcp.shapes.projections import (  # noqa: F401
     _lineup_row,

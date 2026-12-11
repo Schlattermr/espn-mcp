@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "espn-mcp",
   "display_name": "ESPN Sports & Fantasy",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Safe, read-only ESPN data for Claude: live scores, standings, schedules, news, rankings and March Madness (no login), plus your private ESPN fantasy football league. Nothing can change your team. Set up the fantasy side in chat: just ask Claude to connect your league.",
   "author": {
     "name": "Matthew Schlatter"
@@ -30,7 +30,8 @@
         "ESPN_SWID": "${user_config.swid}",
         "ESPN_LEAGUE_ID": "${user_config.league_id}",
         "ESPN_SEASON": "${user_config.season}",
-        "ESPN_TEAM_ID": "${user_config.team_id}"
+        "ESPN_TEAM_ID": "${user_config.team_id}",
+        "ESPN_KEEP_OUT_OF_FLEX": "${user_config.keep_out_of_flex}"
       }
     }
   },
@@ -65,6 +66,12 @@
       "type": "number",
       "title": "Team ID (optional)",
       "description": "Leave blank to auto-detect your team from your SWID, or enter the teamId=... number from your team's URL.",
+      "required": false
+    },
+    "keep_out_of_flex": {
+      "type": "string",
+      "title": "Keep out of flex (optional)",
+      "description": "Positions your league doesn't allow in FLEX or OP slots, comma-separated (e.g. QB). Lineup suggestions will follow this rule.",
       "required": false
     }
   },

@@ -63,7 +63,7 @@ async def test_tool_surfaces_bad_configured_team_id(settings, league_json):
     server.set_client_for_tests(EspnClient(dataclasses.replace(settings, team_id=42)))
     try:
         async with Client(server.mcp) as c:
-            with pytest.raises(ToolError, match="ESPN_TEAM_ID"):
+            with pytest.raises(ToolError, match="saved team id 42"):
                 await c.call_tool("fantasy_get_my_team", {})
     finally:
         server.set_client_for_tests(None)
@@ -164,7 +164,7 @@ def cached_index(players_index):
 
 
 @respx.mock
-async def test_get_player_by_name(client, cached_index, player_card_json):
+async def test_get_player_by_name(client, cached_index, player_card_json, cached_schedules):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=[]))
     async with Client(server.mcp) as c:
@@ -175,7 +175,10 @@ async def test_get_player_by_name(client, cached_index, player_card_json):
     assert profile["owned_by"]["team_id"] == 12
     assert result.structured_content["$prefab"]["version"]
     assert result.structured_content["view"]["type"] == "Div"
-    assert profile == shape_player_card(player_card_json["players"][0], player_card_json)
+    expected = shape_player_card(player_card_json["players"][0], player_card_json)
+    assert {k: v for k, v in profile.items() if k not in ("game_log", "bye_week")} == {
+        k: v for k, v in expected.items() if k != "game_log"
+    }
     assert "\\u" not in result.content[0].text  # non-ASCII (e.g. em dashes) is not escaped
     assert not index_route.called  # cache injected, no index fetch
     req = route.calls.last.request
@@ -186,7 +189,7 @@ async def test_get_player_by_name(client, cached_index, player_card_json):
 
 
 @respx.mock
-async def test_get_player_by_id_skips_index(client, player_card_json):
+async def test_get_player_by_id_skips_index(client, player_card_json, cached_schedules):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=[]))
     async with Client(server.mcp) as c:
@@ -196,7 +199,7 @@ async def test_get_player_by_id_skips_index(client, player_card_json):
 
 
 @respx.mock
-async def test_get_player_fetches_and_caches_index(client, players_index, player_card_json):
+async def test_get_player_fetches_and_caches_index(client, players_index, player_card_json, cached_schedules):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=players_index))
     server.set_players_index_for_tests(None)
@@ -245,7 +248,7 @@ async def test_get_player_is_registered_as_an_app(client):
 
 
 @respx.mock
-async def test_get_player_card_failure_still_returns_json(client, player_card_json, monkeypatch):
+async def test_get_player_card_failure_still_returns_json(client, player_card_json, monkeypatch, cached_schedules):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
 
     def boom(profile):
@@ -861,7 +864,7 @@ async def test_get_transactions_without_an_activity_feed(client, transactions_js
 
 
 @respx.mock
-async def test_get_player_fills_past_week_projections_one_week_at_a_time(client):
+async def test_get_player_fills_past_week_projections_one_week_at_a_time(client, cached_schedules):
     # A private league's card has only the requested week's projection: week 13 comes back
     # without one, so the tool asks for week 13 on its own.
     def card(stats):
@@ -887,7 +890,7 @@ async def test_get_player_fills_past_week_projections_one_week_at_a_time(client)
     respx.get(LEAGUE_URL).mock(side_effect=respond)
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_get_player", {"player_id": 7})
-    log = {g["week"]: g["projected"] for g in json.loads(result.content[0].text)["game_log"] if g["season"] == 2026}
+    log = {g["week"]: g["projected"] for g in json.loads(result.content[0].text)["game_log"] if g["season"] == 2026 and not g.get("missed")}
     assert log == {14: 19.79, 13: 18.34}
 
 

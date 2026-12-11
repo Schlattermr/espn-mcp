@@ -177,6 +177,10 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
         try:
             client = get_client()
             league, wk, season = league_context(client, None)
+            only = None
+            if team is not None:  # check the team first, so a bad name is reported even after the deadline
+                found = team_by_id(league, int(str(team).strip())) if is_id_like(team) else find_team_by_name(league, str(team))
+                only = found["id"]
             deadline_ms = ((league.get("settings") or {}).get("tradeSettings") or {}).get("deadlineDate")
             if deadline_ms and time.time() * 1000 > deadline_ms:
                 deadline = datetime.fromtimestamp(deadline_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
@@ -188,10 +192,6 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
                     "note": f"This league's trade deadline ({deadline}) has passed, so no trades can be made.",
                 }
             my_id = client.find_my_team_id(league)
-            only = None
-            if team is not None:
-                found = team_by_id(league, int(str(team).strip())) if is_id_like(team) else find_team_by_name(league, str(team))
-                only = found["id"]
             counts = {
                 BASE_SLOTS[int(slot)]: n
                 for slot, n in (((league.get("settings") or {}).get("rosterSettings") or {}).get("lineupSlotCounts") or {}).items()

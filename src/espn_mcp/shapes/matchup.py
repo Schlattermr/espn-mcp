@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from espn_mcp.lineup import NON_STARTING_SLOTS
 from typing import Any
+
+from espn_mcp.espn import EspnError
 from espn_mcp.shapes.common import _find_team, _projected_points, _round
 from espn_mcp.shapes.team import _shape_player, _slot_sort_key
 
@@ -65,6 +67,11 @@ def scoring_period_for_matchup(league: dict[str, Any], matchup_period: int) -> i
     week (past matchup) or first week (future matchup). Without the map, the two are equal.
     """
     periods_map = ((league.get("settings") or {}).get("scheduleSettings") or {}).get("matchupPeriods") or {}
+    keys = [int(k) for k in periods_map if str(k).isdigit()]
+    if keys and matchup_period > max(keys):
+        last_weeks = [int(w) for w in periods_map.get(str(max(keys))) or [] if str(w).isdigit()]
+        last_week = max(last_weeks) if last_weeks else max(keys)
+        raise EspnError(f"This league's season ends at week {last_week} (got week {matchup_period}).")
     weeks = sorted(int(w) for w in periods_map.get(str(matchup_period)) or [] if str(w).lstrip("-").isdigit())
     if not weeks:
         return matchup_period

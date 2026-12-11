@@ -96,7 +96,8 @@ def register(mcp: FastMCP) -> None:
         division (e.g. AFC North) where the league has them. Teams are listed best first (playoff
         seed when ESPN gives one, else win %). Available stats vary by sport, and ESPN's
         "differential" is a season total in some leagues (NFL) and a per-game figure in others (NBA);
-        pointDifferential is always the season total.
+        pointDifferential is always the season total. season in the result is the season ESPN
+        returned; ESPN labels seasons that span two years by the year they end (2026-27 NBA = 2027).
         """
 
         def run() -> dict[str, Any]:

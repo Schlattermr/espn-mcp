@@ -19,7 +19,7 @@ from espn_mcp.settings_store import StorageError
 from espn_mcp.middleware import SafeOutputMiddleware
 from espn_mcp.safety import no_template
 from espn_mcp.cards import player_card, setup_card
-from espn_mcp.config import ConfigError, candidate_settings, load_settings
+from espn_mcp.config import ConfigError, candidate_settings, default_keep_out_of_flex, load_settings
 from espn_mcp.espn import EspnClient, EspnError
 from espn_mcp.filters import (
     FilterError,
@@ -30,6 +30,7 @@ from espn_mcp.filters import (
     player_card_filter,
     player_ids_filter,
 )
+from espn_mcp.schedules import bye_week
 from espn_mcp.players import is_id_like, needs_index, resolve_player, resolve_players
 from espn_mcp.shapes import (
     find_matchup,
@@ -40,6 +41,7 @@ from espn_mcp.shapes import (
     shape_league_settings,
     shape_matchup,
     shape_player_card,
+    mark_missed_weeks,
     shape_projections,
     shape_standings,
     shape_team,
@@ -463,12 +465,15 @@ def get_projections(week: int | None = None, keep_out_of_flex: list[str] | None 
     there, plus the projected gain; a continuing starter that merely moves
     slots appears only in suggested_lineup. keep_out_of_flex -- positions (e.g. ["QB"]) the
     suggestion must never put in a flex-type slot (FLEX, OP/superflex, RB/WR, WR/TE), for
-    league rules ESPN doesn't enforce. Present changes to the user rather
+    league rules ESPN doesn't enforce. Omitted, it uses the "Keep out of flex" extension
+    setting (pass [] to ignore that setting). Present changes to the user rather
     than the whole table when they ask for lineup advice.
     """
     if week is not None and not 1 <= week <= MAX_WEEK:
         raise ToolError(f"week must be between 1 and {MAX_WEEK} (got {week}).")
-    excluded = {normalize_position(p) for p in keep_out_of_flex or []}
+    if keep_out_of_flex is None:  # not passed: use the league rule saved in the extension's settings
+        keep_out_of_flex = default_keep_out_of_flex()
+    excluded = {normalize_position(p) for p in keep_out_of_flex}
     unknown = sorted(excluded - set(POSITION_SLOTS))
     if unknown:
         raise ToolError(f"keep_out_of_flex positions must be among {', '.join(POSITION_SLOTS)} (got {', '.join(unknown)}).")
@@ -585,8 +590,9 @@ def get_transactions(
     the other side; omit for the whole league. limit -- 1 to 100, default 25.
 
     Each row: id, type (WAIVER, FREEAGENT, TRADE, LINEUP, or DRAFT), status
-    (e.g. PENDING, EXECUTED, DECLINED, VETOED), espn_type (ESPN's raw type,
-    e.g. TRADE_ACCEPT), week, team (who initiated it), proposed/processed
+    (PENDING, EXECUTED, FAILED, CANCELED, or a trade outcome above), failure_reason
+    (plain words, only when FAILED), espn_status / espn_type (ESPN's raw values,
+    e.g. FAILED_INVALIDPLAYERSOURCE, TRADE_ACCEPT), week, team (who initiated it), proposed/processed
     (UTC timestamps), bid (FAAB dollars, 0 if none), items (action ADD/DROP/
     LINEUP/TRADE/DRAFT, player_id, name -- null if not in the player index --
     position, pro_team, from_team/to_team, from_slot/to_slot), and a one-line
@@ -695,8 +701,10 @@ def get_player(name: str | None = None, player_id: int | None = None) -> ToolRes
     (percent_owned, percent_started, percent_change = trend, adp -- null once
     ESPN stops reporting draft position after the draft); season {year,
     rest_of_season_projected (games left, including this week), points, positional_rank}; last_season {year, points};
-    outlook (ESPN's written preseason summary); game_log newest first, each
-    week with points, projected (null until ESPN publishes it), and stats --
+    outlook (ESPN's latest weekly write-up, outlook_week saying which week; the preseason summary, with outlook_week null, when there is none); game_log newest first, each
+    week with points, projected (null until ESPN publishes it), played (false for a
+    game he sat out), and stats; weeks with no entry get a row with missed ("bye week" or
+    "no game recorded") and bye_week gives his NFL team's bye --
     raw counts such as rush_yds, targets, pass_td, fg_made_40_49, dst_sacks
     (zero-valued stats omitted). Covers this season and last. No news
     articles or opponent-matchup ratings. Name lookup uses a snapshot of ESPN's
@@ -725,6 +733,12 @@ def get_player(name: str | None = None, player_id: int | None = None) -> ToolRes
         league.setdefault("seasonId", client.settings.season)
         _add_past_projections(client, entries[0], int(player_id), league["seasonId"])
         profile = shape_player_card(entries[0], league)
+        pro_team_id = (entries[0].get("player") or {}).get("proTeamId")
+        try:
+            bye = bye_week(_get_pro_schedules(client), pro_team_id)
+        except EspnError:
+            bye = None  # the schedule only labels missed weeks; the profile stands without it
+        mark_missed_weeks(profile, bye_week=bye, current_week=week)
         text = json.dumps(profile, ensure_ascii=False, separators=(",", ":"))
         try:  # build AND serialize the card here; a presentation bug must never cost the data
             return ToolResult(content=text, structured_content=player_card(profile))

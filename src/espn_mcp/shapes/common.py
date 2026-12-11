@@ -31,10 +31,9 @@ def team_by_id(league: dict[str, Any], team_id: int) -> dict[str, Any]:
     team = _find_team(league, team_id)
     if team is not None:
         return team
-    raise EspnError(
-        f"Team id {team_id} is not in this league. Check ESPN_TEAM_ID "
-        "(or unset it to auto-detect your team)."
-    )
+    known = sorted(t.get("id") for t in league.get("teams") or [] if isinstance(t.get("id"), int))
+    listed = f" Its team ids are {', '.join(map(str, known))}." if known else ""
+    raise EspnError(f"Team id {team_id} is not in this league.{listed} fantasy_get_standings lists every team.")
 
 
 def _round(value: Any, ndigits: int = 2) -> float | None:

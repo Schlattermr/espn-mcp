@@ -143,6 +143,12 @@ class EspnClient:
         ``league`` may be passed to reuse an already-fetched ``mTeam`` payload.
         """
         if self.settings.team_id is not None:
+            teams = (league or {}).get("teams") or []
+            if teams and not any(t.get("id") == self.settings.team_id for t in teams):
+                raise EspnError(
+                    f"The saved team id {self.settings.team_id} isn't in this league. "
+                    "Run fantasy_setup to update the league settings."
+                )
             return self.settings.team_id
 
         if league is None:

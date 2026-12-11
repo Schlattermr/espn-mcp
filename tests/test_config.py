@@ -148,3 +148,12 @@ def test_local_dotenv_missing_file_is_a_no_op(tmp_path):
     from espn_mcp.config import load_local_dotenv
 
     load_local_dotenv(tmp_path / "nope.env")
+
+
+def test_keep_out_of_flex_setting(monkeypatch):
+    from espn_mcp.config import default_keep_out_of_flex
+
+    monkeypatch.setenv("ESPN_KEEP_OUT_OF_FLEX", "QB, te")
+    assert default_keep_out_of_flex() == ["QB", "te"]
+    monkeypatch.setenv("ESPN_KEEP_OUT_OF_FLEX", "${user_config.keep_out_of_flex}")
+    assert default_keep_out_of_flex() == []

@@ -71,3 +71,10 @@ def game_context(
         "kickoff": iso_utc(game.get("date")),
         "game_state": game_state(game, now_ms),
     }
+
+
+def bye_week(schedules: dict[str, Any], pro_team_id: int | None) -> int | None:
+    """An NFL team's bye week, or None (unknown team, or no NFL team)."""
+    team = _teams(schedules).get(pro_team_id) if pro_team_id else None
+    week = (team or {}).get("byeWeek")
+    return week if isinstance(week, int) and week > 0 else None

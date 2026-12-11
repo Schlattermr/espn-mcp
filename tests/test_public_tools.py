@@ -237,3 +237,30 @@ def test_standings_numbers_are_numbers_and_text_stays_text():
     assert [_as_number(v) for v in ["10", ".615", "+12", "-3", "W3", "10-3", "-", "2.5"]] == [
         10, 0.615, 12, -3, "W3", "10-3", "-", 2.5
     ]
+
+
+def test_standings_season_is_the_one_returned_not_espns_current_one():
+    from espn_mcp.public_shapes import shape_standings
+
+    data = {"season": {"year": 2025}, "seasons": [{"year": 2026}], "children": []}
+    assert shape_standings(data, "nfl")["season"] == 2025
+
+
+def test_schedule_records_neutral_names_and_leader_games_behind():
+    from espn_mcp.public_shapes import _record, _stats, shape_event
+
+    assert _record({"record": [{"type": "total", "displayValue": "7-6"}]}) == "7-6"
+    ev = {"id": "1", "name": "Duke Blue Devils at Houston Cougars",
+          "competitions": [{"neutralSite": True, "status": {"type": {"state": "pre"}}, "competitors": []}]}
+    assert shape_event(ev)["name"] == "Duke Blue Devils vs. Houston Cougars"
+    assert _stats([{"name": "gamesBehind", "displayValue": "-"}]) == {"gamesBehind": 0}
+
+
+@respx.mock
+async def test_rankings_for_a_league_without_polls_is_empty():
+    respx.get("https://site.api.espn.com/apis/site/v2/sports/football/nfl/rankings").mock(
+        return_value=httpx.Response(404, json={})
+    )
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_rankings", {"league": "nfl"})
+    assert res.data["polls"] == []

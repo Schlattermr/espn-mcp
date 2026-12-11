@@ -153,4 +153,10 @@ def news(league: League, *, limit: int) -> dict[str, Any]:
 
 
 def rankings(league: League) -> dict[str, Any]:
-    return _fetch(f"{_base(league)}/rankings", [], TTL_SLOW)
+    """Polls for the league; ESPN answers 404 for leagues without polls, which means "no polls"."""
+    try:
+        return _fetch(f"{_base(league)}/rankings", [], TTL_SLOW)
+    except PublicError as e:
+        if isinstance(e.__cause__, http.HttpStatusError) and e.__cause__.status == 404:
+            return {"rankings": []}
+        raise

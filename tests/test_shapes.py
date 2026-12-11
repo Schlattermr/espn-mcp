@@ -54,7 +54,7 @@ def test_shape_whoami(league_json, settings):
 
 
 def test_team_by_id_missing_raises(league_json):
-    with pytest.raises(EspnError, match="ESPN_TEAM_ID"):
+    with pytest.raises(EspnError, match="Team id 42 is not in this league. Its team ids are"):
         shapes.team_by_id(league_json, 42)
 
 
@@ -301,6 +301,7 @@ def test_shape_player_card_full(player_card_json):
         "week": 1,
         "points": 25.1,
         "projected": 17.75,
+        "played": True,
         "stats": {
             "rush_att": 19,
             "rush_yds": 98,
@@ -417,7 +418,7 @@ def test_shape_league_settings_from_fixture(league_settings_json):
         "playoff_seeding_tiebreaker": "TOTAL_POINTS_SCORED", "current_week": 1, "final_week": 17,
     }
     assert out["waivers"] == {
-        "type": "WAIVERS_TRADITIONAL", "budget": 100, "min_bid": 1, "waiver_hours": 24,
+        "type": "WAIVERS_TRADITIONAL", "uses_faab": False, "budget": None, "min_bid": None, "waiver_hours": 24,
         "order_resets": True,
         "process_days": ["MONDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"],
     }
@@ -961,6 +962,7 @@ def test_failed_claim_gives_a_plain_reason():
              "items": [{"type": "ADD", "playerId": 5, "fromTeamId": 0, "toTeamId": 1}]}]
     (t,) = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"]
     assert t["failure_reason"].startswith("the player was no longer available")
+    assert (t["status"], t["espn_status"]) == ("FAILED", "FAILED_INVALIDPLAYERSOURCE")
     assert t["summary"] == "Waiver claim failed: add player 5 — the player was no longer available, usually because another team claimed him first"
 
 
@@ -970,3 +972,18 @@ def test_projections_can_keep_a_position_out_of_flex_slots(roster_settings_json,
     assert ("FLEX", "WR Bench") in [(r["slot"], r["name"]) for r in allowed["suggested_lineup"]]
     kept_out = shapes.shape_projections(*args, season=2026, now_ms=0, keep_out_of_flex={"WR"})
     assert all(not (r["slot"] == "FLEX" and r["name"].startswith("WR")) for r in kept_out["suggested_lineup"])
+
+
+def test_matchup_week_past_the_season_says_when_the_season_ends():
+    league = {"settings": {"scheduleSettings": {"matchupPeriods": {"1": [1], "14": [14], "15": [15, 16], "16": [17]}}}}
+    with pytest.raises(EspnError, match="season ends at week 17"):
+        shapes.scoring_period_for_matchup(league, 18)
+
+
+def test_missed_weeks_are_labeled_bye_or_did_not_play():
+    profile = {"season": {"year": 2026}, "game_log": [
+        {"season": 2026, "week": 1, "points": 10.0}, {"season": 2026, "week": 3, "points": 0.0}]}
+    shapes.mark_missed_weeks(profile, bye_week=2, current_week=5)
+    rows = {r["week"]: r.get("missed") for r in profile["game_log"]}
+    assert rows == {4: "no game recorded (did not play)", 3: None, 2: "bye week", 1: None}
+    assert profile["bye_week"] == 2

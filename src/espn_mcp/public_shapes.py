@@ -65,10 +65,13 @@ def _score(raw: Any) -> str | None:
 def _record(competitor: dict[str, Any]) -> str | None:
     # The scoreboard calls the list "records"; the game summary's header calls it "record".
     records = _l(competitor.get("records")) or _l(competitor.get("record"))
+    def text(r: Any) -> Any:  # scoreboards say "summary", team schedules "displayValue"
+        return _d(r).get("summary") or _d(r).get("displayValue")
+
     for r in records:
         if _d(r).get("type") == "total" or _d(r).get("name") == "overall":
-            return _d(r).get("summary")
-    return _d(records[0]).get("summary") if records else None
+            return text(r)
+    return text(records[0]) if records else None
 
 
 def shape_competitor(c: dict[str, Any], *, tournament: bool = False) -> dict[str, Any]:
@@ -128,7 +131,7 @@ def shape_event(event: dict[str, Any], *, tournament: bool = False) -> dict[str,
             status["period"] = max(periods) if periods and max(periods) > 0 else None
     out: dict[str, Any] = {
         "event_id": event.get("id"),
-        "name": event.get("name"),
+        "name": _neutral_name(event.get("name"), comp.get("neutralSite")),
         "date": event.get("date") or comp.get("date"),
         "status": status,
         "teams": [shape_competitor(c, tournament=tournament) for c in _l(comp.get("competitors"))],
@@ -142,6 +145,13 @@ def shape_event(event: dict[str, Any], *, tournament: bool = False) -> dict[str,
     if odds:
         out["odds"] = {"details": odds.get("details"), "over_under": odds.get("overUnder")}
     return out
+
+
+def _neutral_name(name: Any, neutral: Any) -> Any:
+    """ESPN names every game "Away at Home"; at a neutral site neither team is home."""
+    if neutral and isinstance(name, str):
+        return name.replace(" at ", " vs. ", 1)
+    return name
 
 
 def shape_scoreboard(data: dict[str, Any], league_key: str) -> dict[str, Any]:
@@ -206,6 +216,8 @@ def _stats(stats: Any) -> dict[str, Any]:
             val = s.get("displayValue", s.get("value"))
             if val is not None:
                 out[name] = _as_number(val)
+                if name == "gamesBehind" and val in ("-", "--"):
+                    out[name] = 0  # ESPN shows the leader as "-"
     return out
 
 
@@ -259,7 +271,17 @@ def _standing_group(node: dict[str, Any]) -> list[dict[str, Any]]:
 
 def shape_standings(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     groups = _standing_group(data)
-    return {"league": league_key, "season": _d(data.get("seasons") and _l(data["seasons"])[0]).get("year"), "groups": groups}
+    from espn_mcp.catalog import LEAGUES
+
+    sport = getattr(LEAGUES.get(league_key), "sport", None)
+    if sport not in (None, "hockey", "soccer"):
+        # "points" is a standings stat only in hockey and soccer; elsewhere ESPN fills it with noise.
+        for group in groups:
+            for team in group.get("teams") or []:
+                team.pop("points", None)
+    # "season" is the season returned; "seasons" lists ESPN's current one whatever was asked for.
+    season = _d(data.get("season")).get("year") or _d(_l(data.get("seasons"))[0] if _l(data.get("seasons")) else {}).get("year")
+    return {"league": league_key, "season": season, "groups": groups}
 
 
 # --- teams --------------------------------------------------------------------------------------
@@ -316,7 +338,15 @@ def upcoming_games(schedule: dict[str, Any], count: int = 1) -> list[dict[str, A
 
 def shape_team_schedule(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     games = [shape_event(e) for e in _l(data.get("events"))]
-    return {"league": league_key, "team": shape_team_ref(_d(data.get("team"))), "count": len(games), "games": games}
+    team = _d(data.get("team"))
+    return {
+        "league": league_key,
+        "team": shape_team_ref(team),
+        "record": team.get("recordSummary"),
+        "standing": team.get("standingSummary"),
+        "count": len(games),
+        "games": games,
+    }
 
 
 # --- game summary -------------------------------------------------------------------------------
@@ -331,7 +361,7 @@ def shape_summary(data: dict[str, Any], league_key: str) -> dict[str, Any]:
     comp = _d(_l(header.get("competitions"))[0]) if _l(header.get("competitions")) else {}
     game["date"] = comp.get("date")
     names = [c["name"] for c in game["teams"] if c.get("name")]
-    game["name"] = " at ".join(reversed(names)) if len(names) == 2 else None  # "away at home"
+    game["name"] = (" vs. " if game.get("neutral_site") else " at ").join(reversed(names)) if len(names) == 2 else None  # "away at home"
     game["headline"] = header.get("gameNote") or game["headline"]
     venue = _d(_d(data.get("gameInfo")).get("venue"))
     game["venue"] = venue.get("fullName")

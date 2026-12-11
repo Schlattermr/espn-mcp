@@ -78,6 +78,9 @@ def shape_league_settings(league: dict[str, Any]) -> dict[str, Any]:
     scoring = settings.get("scoringSettings") or {}
     schedule = settings.get("scheduleSettings") or {}
     waivers = settings.get("acquisitionSettings") or {}
+    uses_faab = waivers.get("isUsingAcquisitionBudget")
+    if uses_faab is None:  # older payloads: traditional (rolling/reverse-order) waivers have no bidding
+        uses_faab = "TRADITIONAL" not in str(waivers.get("acquisitionType") or "")
     trades = settings.get("tradeSettings") or {}
     status = league.get("status") or {}
 
@@ -118,8 +121,10 @@ def shape_league_settings(league: dict[str, Any]) -> dict[str, Any]:
         },
         "waivers": {
             "type": waivers.get("acquisitionType"),
-            "budget": waivers.get("acquisitionBudget"),
-            "min_bid": waivers.get("minimumBid"),
+            # ESPN keeps a $100 budget on file even for leagues that don't bid; show it only when used.
+            "uses_faab": uses_faab,
+            "budget": waivers.get("acquisitionBudget") if uses_faab else None,
+            "min_bid": waivers.get("minimumBid") if uses_faab else None,
             "waiver_hours": waivers.get("waiverHours"),
             "order_resets": waivers.get("waiverOrderReset"),
             "process_days": waivers.get("waiverProcessDays") or [],

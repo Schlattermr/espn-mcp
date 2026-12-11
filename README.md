@@ -103,6 +103,9 @@ again (or update the settings form if you used that).
 - **Team ID (optional)** — normally auto-detected from your SWID. Set it only
   if the server reports it can't find your team; it's the `teamId=` number in
   your team's URL.
+- **Keep out of flex (optional)** — positions your league doesn't allow in FLEX
+  or OP slots, comma-separated (e.g. `QB`). Lineup suggestions follow it. Other
+  MCP clients can set the `ESPN_KEEP_OUT_OF_FLEX` environment variable instead.
 
 ## Use with Claude Code or other MCP clients
 
@@ -163,7 +166,7 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `fantasy_get_my_team` — your record, points, and roster with lineup slots.
 - `fantasy_get_team` — any other team's roster by id, name, or abbreviation.
 - `fantasy_get_matchup` — head-to-head for the current (or any) week with per-player points.
-- `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes. Players whose game is over count their actual points, players whose game has started stay where they are, and `keep_out_of_flex` (e.g. `["QB"]`) honors league rules ESPN doesn't enforce.
+- `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes. Players whose game is over count their actual points, players whose game has started stay where they are, and `keep_out_of_flex` (e.g. `["QB"]`, or the "Keep out of flex" setting) honors league rules ESPN doesn't enforce.
 - `fantasy_get_free_agents` — available players by position, sorted by % rostered or projection.
 - `fantasy_get_transactions` — the season's adds, drops, trades and waiver claims, newest first: one row per trade with its outcome, and pending claims shown until they run.
 - `fantasy_analyze_roster` — **trend analysis**: every player on your roster with season avg, median,
