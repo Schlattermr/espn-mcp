@@ -3,11 +3,19 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Releases published in the GitHub UI don't always send the tag push above (v0.2.3 got no run),
+  # so a published release triggers the build too. Runs for the same tag queue instead of racing.
+  release:
+    types: [published]
   # Manual dry run: every step except publishing, to check the pipeline before tagging.
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
