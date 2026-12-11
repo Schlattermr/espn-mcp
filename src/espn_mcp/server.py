@@ -44,7 +44,6 @@ from espn_mcp.shapes import (
     shape_team,
     shape_transactions,
     shape_whoami,
-    matching_transactions,
     team_by_id,
 )
 
@@ -450,7 +449,7 @@ def get_projections(week: int | None = None) -> dict[str, Any]:
     publishes them.
 
     players: every rostered player with slot (current lineup slot), opponent
-    ("@KC" away, "vs KC" home, "BYE"), kickoff (UTC), and projected (ESPN's
+    ("@KC" away, "vs KC" home, "BYE", or "NO TEAM" for a player no NFL team employs), kickoff (UTC), and projected (ESPN's
     points projection for that week; null if ESPN has none). suggested_lineup
     fills this league's starting slots (including FLEX/superflex slots and
     their eligibility rules) to maximize projected points; players on IR or
@@ -511,14 +510,15 @@ def get_free_agents(
     Args: position -- one of QB, RB, WR, TE, K, D_ST (case-insensitive; D/ST also
     accepted); omit for all positions. limit -- 1 to 50, default 10. sort --
     "owned" (most rostered across ESPN first, default) or "projected" (highest
-    season projection first, chosen from the 200 most-rostered available players).
+    rest-of-season projection first, chosen from the 200 most-rostered available players).
 
     Each player row: player_id (pass to get_player), name, position, pro_team,
     injury_status, status (FREEAGENT =
     add immediately; WAIVERS = must submit a claim), percent_owned (% of ESPN
     leagues rostering them), percent_change (ownership trend -- positive means
-    being picked up), season_projected / season_points (full-season projected /
-    scored so far), week_projected / week_points (current NFL week; 0.0 may mean
+    being picked up), rest_of_season_projected (ESPN's projection for the games
+    left this season, including this week; the full season before week 1),
+    season_points (scored so far), week_projected / week_points (current NFL week; 0.0 may mean
     not played yet OR played and scored nothing), and positional_rank (ESPN's
     season rank at their position; null if unavailable). Next-week projections
     are not available from this tool.
@@ -556,10 +556,14 @@ def get_transactions(
     """League transaction log: adds, drops, waiver claims (including pending), and trades.
 
     Use this for "who dropped X", "did my waiver claim go through", recent
-    trades, or waiver activity. Newest first, reaching back through earlier
-    weeks of the season until `limit` rows are found (weeks_searched lists
-    the NFL weeks read). A pending waiver claim has status PENDING; processed
-    is when ESPN ran (or will run) it, or null when ESPN doesn't say. Lineup
+    trades, or waiver activity. Newest first, covering the whole season
+    (weeks_searched lists the NFL weeks read). A waiver claim that is still
+    waiting has status PENDING; once ESPN runs it only the result row is shown.
+    Each trade is one row (trade_steps lists ESPN's steps, e.g. TRADE_PROPOSAL,
+    TRADE_ACCEPT) with its outcome: PROPOSED, ACCEPTED (waiting out a review
+    period), EXECUTED, DECLINED, VETOED, CANCELED, or EXPIRED (never answered
+    before it lapsed or the trade deadline passed). processed is when ESPN ran
+    (or will run) it, or null when ESPN doesn't say. Lineup
     moves (bench/slot changes, not adds or drops) are hidden unless
     include_lineup_moves is true -- they rarely matter for these questions.
 
@@ -579,22 +583,21 @@ def get_transactions(
         raise ToolError(f"limit must be between 1 and 100 (got {limit}).")
     try:
         client = _get_client()
-        league = client.get("mTransactions2", "mTeam")
+        league = client.get("mTransactions2", "mTeam", "mSettings")
         team_id = None
         if team is not None:
             found = team_by_id(league, int(str(team).strip())) if is_id_like(team) else find_team_by_name(
                 league, str(team)
             )
             team_id = found["id"]
-        # ESPN returns one NFL week of transactions per request (the current one by default), so
-        # walk back week by week until there are enough rows or the season runs out.
+        # ESPN returns one NFL week of transactions per request (the current one by default). The
+        # whole season is read so a trade's proposal and acceptance, or a waiver claim's pending and
+        # processed rows, are always seen together even when they fall in different weeks.
         seen = {t.get("id") for t in league.get("transactions") or []}
         transactions = list(league.get("transactions") or [])
         week = league.get("scoringPeriodId") or 0
         weeks_searched = [week] if week else []
         for earlier in range(week - 1, 0, -1):
-            if len(matching_transactions(transactions, team_id=team_id, include_lineup_moves=include_lineup_moves)) >= limit:
-                break
             for t in client.get("mTransactions2", scoring_period=earlier).get("transactions") or []:
                 if t.get("id") not in seen:
                     seen.add(t.get("id"))
@@ -625,8 +628,9 @@ def get_player(name: str | None = None, player_id: int | None = None) -> ToolRes
     Returns: player_id, name, position, pro_team, injury_status, injured,
     eligible_slots; league_status (ONTEAM / FREEAGENT / WAIVERS) and owned_by
     (the league team rostering them, or null); ownership across all ESPN leagues
-    (percent_owned, percent_started, percent_change = trend, adp); season
-    {year, projected, points, positional_rank}; last_season {year, points};
+    (percent_owned, percent_started, percent_change = trend, adp -- null once
+    ESPN stops reporting draft position after the draft); season {year,
+    rest_of_season_projected (games left, including this week), points, positional_rank}; last_season {year, points};
     outlook (ESPN's written preseason summary); game_log newest first, each
     week with points, projected (null until ESPN publishes it), and stats --
     raw counts such as rush_yds, targets, pass_td, fg_made_40_49, dst_sacks
@@ -645,7 +649,12 @@ def get_player(name: str | None = None, player_id: int | None = None) -> ToolRes
         if player_id is None:
             player_id = resolve_player(name, _get_players_index(client))
         fantasy_filter = player_card_filter(player_id, season=client.settings.season)
-        league = client.get("kona_playercard", "mTeam", "mStatus", fantasy_filter=fantasy_filter)
+        # Ask for the current NFL week explicitly, as compare_players does: the league endpoint's
+        # weekly projections were missing from the game log without it.
+        week = client.get("mStatus").get("scoringPeriodId")
+        league = client.get(
+            "kona_playercard", "mTeam", "mStatus", fantasy_filter=fantasy_filter, scoring_period=week
+        )
         entries = league.get("players") or []
         if not entries:
             raise EspnError(f"ESPN returned no player with id {player_id}.")
@@ -675,7 +684,8 @@ def compare_players(players: list[str | int], week: int | None = None) -> dict[s
     current NFL week; pass next week's number to plan ahead.
 
     Each row: identity/status/owned_by; week {projected, opponent, kickoff};
-    season {projected, points, positional_rank, games, avg}; last_3 (points in
+    season {rest_of_season_projected (games left, including this week), points,
+    positional_rank, games, avg}; last_3 (points in
     the most recent games this season, newest first); last_season {points,
     games, avg} or null; percent_owned / percent_change (ESPN-wide ownership
     and trend). Rows keep the input order.

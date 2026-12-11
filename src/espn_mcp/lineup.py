@@ -73,7 +73,7 @@ def optimal_lineup(
     Exact: a max-weight bipartite matching between slot instances and players
     (Hungarian algorithm, polynomial in roster size), so FLEX/superflex slots
     and dual-eligible players are handled correctly. Players on IR, or whose
-    injury status says they cannot play, are never started. Ties keep current
+    injury status says they cannot play, or who have no game that week (bye, no NFL team), are never started. Ties keep current
     starters in place. Returns ``{slot_id: [player rows]}`` for starting slots
     only, each slot's rows ordered by projection; a slot with no eligible
     player (or only players with a null projection) is left short.
@@ -81,7 +81,9 @@ def optimal_lineup(
     pool = [
         p
         for p in players
-        if p.get("slot_id") != IR_SLOT and (p.get("injury_status") or "").upper() not in INACTIVE_STATUSES
+        if p.get("slot_id") != IR_SLOT
+        and (p.get("injury_status") or "").upper() not in INACTIVE_STATUSES
+        and not p.get("no_game")  # on bye, or not on an NFL team
     ]
     pool.sort(key=lambda p: p.get("player_id") or 0)
     starting = sorted(

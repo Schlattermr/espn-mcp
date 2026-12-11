@@ -23,7 +23,13 @@ def _teams(schedules: dict[str, Any]) -> dict[int, dict[str, Any]]:
 
 
 def game_context(schedules: dict[str, Any], pro_team_id: int | None, week: int) -> dict[str, Any]:
-    """``{"opponent": "@KC" | "vs BUF" | "BYE" | None, "kickoff": ISO-8601 UTC | None}``."""
+    """``{"opponent": "@KC" | "vs BUF" | "BYE" | "NO TEAM" | None, "kickoff": ISO-8601 UTC | None}``.
+
+    "NO TEAM" is a player no NFL team employs (ESPN pro team id 0), e.g. an unsigned veteran:
+    he has no game, but it isn't a bye either.
+    """
+    if pro_team_id == 0:
+        return {"opponent": "NO TEAM", "kickoff": None}
     teams = _teams(schedules)
     team = teams.get(pro_team_id) if pro_team_id is not None else None
     if team is None:

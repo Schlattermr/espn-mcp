@@ -28,6 +28,6 @@ def test_negative_values_are_kept():
 
 def test_scoring_name_known_alias_and_unknown():
     assert scoring_name(53) == "receptions"
-    assert scoring_name(198) == "fg_made_50_plus"
+    assert scoring_name(198) == "fg_made_50_59" and scoring_name(201) == "fg_made_60_plus" and scoring_name(103) == "dst_int_return_td"
     assert scoring_name(130) == "dst_yards_allowed_200_299"
-    assert scoring_name(63) == "stat_63"
+    assert scoring_name(63) == "fumble_recovered_td" and scoring_name(9999) == "stat_9999"  # unmapped ids kept honestly

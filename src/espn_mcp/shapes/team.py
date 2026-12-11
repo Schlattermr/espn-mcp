@@ -109,7 +109,11 @@ def find_matchup(league: dict[str, Any], team_id: int, period: int) -> dict[str,
             return game
     periods = [g.get("matchupPeriodId") for g in league.get("schedule", []) if g.get("matchupPeriodId")]
     if periods and period > max(periods):
-        raise EspnError(f"This league has no matchups in week {period}: its schedule ends at week {max(periods)}.")
+        raise EspnError(
+            f"ESPN has no matchups for week {period} yet; the latest it lists is week {max(periods)}. "
+            "Playoff matchups appear once the previous round is final, and a team that missed the playoffs "
+            "gets none (check fantasy_get_standings for the playoff picture)."
+        )
     if period in periods:
         raise EspnError(
             f"Your team has no matchup in week {period}. Other teams play that week, so your team is either "

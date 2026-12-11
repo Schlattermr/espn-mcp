@@ -27,7 +27,7 @@ METHOD = (
     "outlook_score = 50% ESPN's projection for the week + 25% last-3-games average + 25% season average "
     "(missing parts dropped). Signals use fixed thresholds: hot/cold = last-3 avg differs from season avg by "
     f">={ft.HOT_COLD_PCT:.0%} and >={ft.HOT_COLD_MIN_POINTS} pts; boom/bust = std dev/mean >={ft.VOLATILE_CV}; "
-    f"year-over-year needs >={ft.MIN_YOY_GAMES} games in both seasons. Fewer than {ft.MIN_TREND_GAMES} games = small sample. "
+    f"year-over-year needs >={ft.MIN_YOY_GAMES} games in both seasons and a last-season average of >={ft.MIN_YOY_BASE} pts. Fewer than {ft.MIN_TREND_GAMES} games = small sample. "
     "These are descriptive heuristics over past results, not predictions."
 )
 
@@ -104,7 +104,7 @@ def register(mcp: FastMCP, get_client: Callable[[], EspnClient], get_schedules: 
 
         position -- QB, RB, WR, TE, K or D_ST (omit for all: the top few at every position are checked).
         limit -- 1 to 25 results. sort -- how candidates are chosen before scoring: "projected" = best
-        season projection, "owned" = most rostered. Only players with a positive outlook_gain are returned
+        rest-of-season projection, "owned" = most rostered. Only players with a positive outlook_gain are returned
         (plus any at a position you don't roster, with outlook_gain null), best first, so an empty list means
         nobody available beats your roster. Each candidate has the same trend numbers as
         fantasy_analyze_roster, would_replace (your weakest same-position player), outlook_gain, and

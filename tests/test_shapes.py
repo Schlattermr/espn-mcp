@@ -210,7 +210,7 @@ def test_shape_free_agent_full_entry(free_agents_json):
         "status": "WAIVERS",
         "percent_owned": 15.4,
         "percent_change": -0.03,
-        "season_projected": 113.78,
+        "rest_of_season_projected": 113.78,
         "season_points": 8.0,
         "week_projected": 4.5,
         "week_points": 8.0,
@@ -229,7 +229,7 @@ def test_shape_free_agent_sparse_entry_yields_nulls(free_agents_json):
     for key in (
         "percent_owned",
         "percent_change",
-        "season_projected",
+        "rest_of_season_projected",
         "season_points",
         "week_projected",
         "week_points",
@@ -250,7 +250,7 @@ def test_shape_free_agent_tolerates_missing_player():
     assert out["name"] is None
     assert out["position"] == "UNKNOWN_-1"
     assert out["status"] == "FREEAGENT"
-    assert out["season_projected"] is None
+    assert out["rest_of_season_projected"] is None
 
 
 def test_shape_player_id_falls_back_to_pool_entry_id():
@@ -290,7 +290,7 @@ def test_shape_player_card_full(player_card_json):
         "percent_change": 0.0,
         "adp": 6.4,
     }
-    assert out["season"] == {"year": 2026, "projected": 315.58, "points": 25.1, "positional_rank": 4}
+    assert out["season"] == {"year": 2026, "rest_of_season_projected": 315.58, "points": 25.1, "positional_rank": 4}
     assert out["last_season"] == {"year": 2025, "points": 362.3}
     assert out["outlook"] == "Placeholder outlook: workhorse back with elite volume."
 
@@ -360,7 +360,7 @@ def test_shape_player_card_no_last_season():
     entry = {"id": 9, "onTeamId": 0, "status": "FREEAGENT", "player": {"fullName": "Rookie", "stats": []}}
     out = shapes.shape_player_card(entry, league)
     assert out["last_season"] is None
-    assert out["season"] == {"year": 2026, "projected": None, "points": None, "positional_rank": None}
+    assert out["season"] == {"year": 2026, "rest_of_season_projected": None, "points": None, "positional_rank": None}
     assert out["game_log"] == []
     assert out["eligible_slots"] == []
 
@@ -396,10 +396,10 @@ def test_shape_league_settings_from_fixture(league_settings_json):
     rules = scoring["rules"]
     assert rules["pass_yds"] == 0.04 and rules["pass_td"] == 4 and rules["pass_int"] == -2
     assert rules["rush_yds"] == 0.1 and rules["rec_yds"] == 0.1 and rules["receptions"] == 1
-    assert rules["fg_made_50_plus"] == 5 and rules["fg_missed"] == -1
+    assert rules["fg_made_50_59"] == 5 and rules["fg_made_60_plus"] == 6 and rules["fg_missed"] == -1
     assert rules["dst_sacks"] == 1 and rules["dst_int"] == 2          # from pointsOverrides["16"]
     assert rules["dst_yards_allowed_200_299"] == 2 and rules["dst_yards_allowed_550_plus"] == -7
-    assert rules["stat_63"] == 6                                       # unmapped id kept honestly
+    assert rules["fumble_recovered_td"] == 6
     assert "team_win" not in rules                                     # zero-point items dropped
     assert scoring["summary"] == (
         "Full PPR · 25 pass yds/pt · 10 rush/rec yds/pt · 4-pt pass TD · 6-pt rush/rec TD · -2 INT · -2 fumble lost"
@@ -414,7 +414,7 @@ def test_shape_league_settings_from_fixture(league_settings_json):
 
     assert out["schedule"] == {
         "regular_season_weeks": 14, "matchup_weeks_per_period": 1, "playoff_teams": 6,
-        "playoff_seeding": "TOTAL_POINTS_SCORED", "current_week": 1, "final_week": 17,
+        "playoff_seeding_tiebreaker": "TOTAL_POINTS_SCORED", "current_week": 1, "final_week": 17,
     }
     assert out["waivers"] == {
         "type": "WAIVERS_TRADITIONAL", "budget": 100, "min_bid": 1, "waiver_hours": 24,
@@ -511,8 +511,8 @@ def test_shape_projections_ignores_prior_season_stats_listed_first(
 
 def test_shape_standings_rows_and_order(standings_json):
     out = shapes.shape_standings(standings_json, my_team_id=12)
-    assert {k: out[k] for k in ("season", "week", "playoff_teams", "playoff_seeding")} == {
-        "season": 2026, "week": 1, "playoff_teams": 6, "playoff_seeding": "TOTAL_POINTS_SCORED",
+    assert {k: out[k] for k in ("season", "week", "playoff_teams", "playoff_seeding_tiebreaker")} == {
+        "season": 2026, "week": 1, "playoff_teams": 6, "playoff_seeding_tiebreaker": "TOTAL_POINTS_SCORED",
     }
     assert [t["rank"] for t in out["teams"]] == [1, 2, 3, 4]
     assert [t["team_id"] for t in out["teams"]] == [12, 5, 7, 3]
@@ -551,7 +551,7 @@ def test_shape_standings_zero_rank_fields_become_null(standings_json):
 
 def test_shape_standings_sparse():
     assert shapes.shape_standings({}, my_team_id=1) == {
-        "season": None, "week": None, "playoff_teams": None, "playoff_seeding": None, "teams": [],
+        "season": None, "week": None, "playoff_teams": None, "playoff_seeding_tiebreaker": None, "teams": [],
     }
     row = shapes.shape_standings({"teams": [{"id": 9}]}, my_team_id=9)["teams"][0]
     assert row["rank"] == 1 and row["is_me"] is True and row["record"] == {"wins": 0, "losses": 0, "ties": 0}
@@ -568,7 +568,7 @@ def test_shape_comparison_rows(compare_json, pro_schedules_json):
         "injury_status": "ACTIVE", "league_status": "ONTEAM", "owned_by": "My Matchup Team",
         "headshot_url": "https://a.espncdn.com/combiner/i?img=/i/headshots/nfl/players/full/4242335.png&w=350&h=254",
         "week": {"projected": 17.68, "opponent": "@KC", "kickoff": "2026-09-21T00:20:00Z"},
-        "season": {"projected": 315.58, "points": 25.1, "positional_rank": 4, "games": 1, "avg": 25.1},
+        "season": {"rest_of_season_projected": 315.58, "points": 25.1, "positional_rank": 4, "games": 1, "avg": 25.1},
         "last_3": [25.1],
         # The fixture's season-total line has no games-played stat, and last season's weekly log
         # is partial, so no average is invented.
@@ -802,13 +802,69 @@ def test_shape_comparison_last_season_average_uses_season_total_games(compare_js
     assert row["last_season"] == {"points": 362.3, "games": 17, "avg": 21.31}
 
 
-def test_accepted_trade_borrows_items_from_its_proposal():
-    proposal = {"id": "p1", "type": "TRADE_PROPOSAL", "status": "EXECUTED", "proposedDate": 1,
-                "items": [{"type": "TRADE", "playerId": 7, "fromTeamId": 1, "toTeamId": 2}]}
-    accept = {"id": "a1", "type": "TRADE_ACCEPT", "proposedDate": 2, "relatedTransactionId": "p1", "items": []}
-    out = shapes.shape_transactions({"transactions": [proposal, accept], "teams": []}, {}, limit=5)
-    first = out["transactions"][0]
-    assert first["id"] == "a1" and first["status"] == "ACCEPTED" and [i["player_id"] for i in first["items"]] == [7]
+NOW = 1_800_000_000_000  # fixed "now" for trade outcome tests
+
+
+def _trade(id_, type_, *, related=None, items=(), status=None, proposed=1, processed=None, **extra):
+    return {"id": id_, "type": type_, "status": status, "proposedDate": proposed, "processDate": processed,
+            "relatedTransactionId": related, "teamId": 1, "items": list(items), **extra}
+
+
+TRADE_ITEMS = [{"type": "TRADE", "playerId": 7, "fromTeamId": 1, "toTeamId": 2},
+               {"type": "TRADE", "playerId": 8, "fromTeamId": 2, "toTeamId": 1},
+               {"type": "DROP", "playerId": 9, "fromTeamId": 2, "toTeamId": 0}]
+TEAMS = [{"id": 1, "name": "Mine"}, {"id": 2, "name": "Alex"}]
+
+
+def test_accepted_and_upheld_trade_is_one_executed_row_with_players():
+    rows = [_trade("p1", "TRADE_PROPOSAL", items=TRADE_ITEMS, status="EXECUTED", proposed=1),
+            _trade("a1", "TRADE_ACCEPT", related="p1", status="PENDING", proposed=2),
+            _trade("u1", "TRADE_UPHOLD", related="p1", status="EXECUTED", proposed=3, processed=4)]
+    out = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"]
+    assert len(out) == 1
+    t = out[0]
+    assert t["id"] == "p1" and t["status"] == "EXECUTED" and t["trade_steps"] == ["TRADE_PROPOSAL", "TRADE_ACCEPT", "TRADE_UPHOLD"]
+    assert [i["player_id"] for i in t["items"]] == [7, 8, 9]
+    assert t["summary"] == "Trade executed: Mine sends player 7; Alex sends player 8; Alex drops player 9"
+
+
+def test_unanswered_proposal_expires_after_the_trade_deadline():
+    rows = [_trade("p1", "TRADE_PROPOSAL", items=TRADE_ITEMS, status="PENDING")]
+    league = {"transactions": rows, "teams": TEAMS, "settings": {"tradeSettings": {"deadlineDate": NOW - 1}}}
+    assert shapes.shape_transactions(league, {}, now_ms=NOW)["transactions"][0]["status"] == "EXPIRED"
+    league["settings"]["tradeSettings"]["deadlineDate"] = NOW + 1
+    assert shapes.shape_transactions(league, {}, now_ms=NOW)["transactions"][0]["status"] == "PROPOSED"
+
+
+def test_declined_and_vetoed_trades():
+    for step, outcome in (("TRADE_DECLINE", "DECLINED"), ("TRADE_VETO", "VETOED")):
+        rows = [_trade("p1", "TRADE_PROPOSAL", items=TRADE_ITEMS), _trade("x", step, related="p1", proposed=2)]
+        assert shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"][0]["status"] == outcome
+
+
+def test_accepted_trade_waiting_for_review_then_executed_once_processed():
+    rows = [_trade("p1", "TRADE_PROPOSAL", items=TRADE_ITEMS), _trade("a1", "TRADE_ACCEPT", related="p1", proposed=2, processed=NOW + 5)]
+    league = {"transactions": rows, "teams": TEAMS}
+    assert shapes.shape_transactions(league, {}, now_ms=NOW)["transactions"][0]["status"] == "ACCEPTED"
+    assert shapes.shape_transactions(league, {}, now_ms=NOW + 10)["transactions"][0]["status"] == "EXECUTED"
+
+
+def test_processed_waiver_claim_hides_its_old_pending_row():
+    add = [{"type": "ADD", "playerId": 5, "fromTeamId": 0, "toTeamId": 1}]
+    rows = [{"id": "w1", "type": "WAIVER", "status": "PENDING", "teamId": 1, "proposedDate": 1, "items": add},
+            {"id": "w2", "type": "WAIVER", "status": "EXECUTED", "teamId": 1, "proposedDate": 2, "items": add},
+            {"id": "w3", "type": "WAIVER", "status": "PENDING", "teamId": 1, "proposedDate": 3,
+             "items": [{"type": "ADD", "playerId": 6, "fromTeamId": 0, "toTeamId": 1}]}]
+    out = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"]
+    assert [(t["id"], t["status"]) for t in out] == [("w3", "PENDING"), ("w2", "EXECUTED")]
+
+
+def test_new_pending_claim_for_a_player_claimed_before_stays_visible():
+    add = [{"type": "ADD", "playerId": 5, "fromTeamId": 0, "toTeamId": 1}]
+    rows = [{"id": "old", "type": "WAIVER", "status": "EXECUTED", "teamId": 1, "proposedDate": 1, "processDate": 2, "items": add},
+            {"id": "new", "type": "WAIVER", "status": "PENDING", "teamId": 1, "proposedDate": 10, "items": add}]
+    out = shapes.shape_transactions({"transactions": rows, "teams": TEAMS}, {}, now_ms=NOW)["transactions"]
+    assert [t["id"] for t in out] == ["new", "old"]
 
 
 def test_find_matchup_explains_a_season_that_is_over():
@@ -816,8 +872,6 @@ def test_find_matchup_explains_a_season_that_is_over():
                            {"matchupPeriodId": 15, "home": {"teamId": 3}, "away": {"teamId": 4}}]}
     with pytest.raises(EspnError, match="out of the playoffs or has a playoff bye"):
         shapes.find_matchup(league, 1, 15)
-    with pytest.raises(EspnError, match="schedule ends at week 15"):
-        shapes.find_matchup(league, 1, 17)
 
 
 def test_game_summary_reads_record_and_broadcast_from_the_header():
@@ -828,3 +882,25 @@ def test_game_summary_reads_record_and_broadcast_from_the_header():
                                "record": [{"type": "total", "summary": "7-6"}]}]}]}
     game = public_shapes.shape_summary({"header": header}, "nfl")["game"]
     assert game["teams"][0]["record"] == "7-6" and game["broadcasts"] == ["Prime Video"]
+
+
+def test_season_line_ignores_espns_always_zero_split_2_entry():
+    # Real ESPN data: a split-2 season projection of 0 can come before the real split-0 one.
+    player = {"stats": [
+        {"seasonId": 2026, "scoringPeriodId": 0, "statSourceId": 1, "statSplitTypeId": 2, "appliedTotal": 0},
+        {"seasonId": 2026, "scoringPeriodId": 0, "statSourceId": 1, "statSplitTypeId": 0, "appliedTotal": 45.09},
+    ]}
+    entry = {"id": 1, "status": "FREEAGENT", "player": player}
+    assert shapes.shape_free_agent(entry, 14, 2026)["rest_of_season_projected"] == 45.09
+
+
+def test_placeholder_adp_is_null():
+    entry = {"id": 1, "player": {"ownership": {"averageDraftPosition": 170.0}}}
+    assert shapes.shape_player_card(entry, {"seasonId": 2026})["ownership"]["adp"] is None
+
+
+def test_find_matchup_beyond_the_listed_schedule_does_not_claim_the_season_ended():
+    league = {"schedule": [{"matchupPeriodId": 14, "home": {"teamId": 1}, "away": {"teamId": 2}}]}
+    with pytest.raises(EspnError, match="no matchups for week 15 yet") as e:
+        shapes.find_matchup(league, 1, 15)
+    assert "ends" not in str(e.value)

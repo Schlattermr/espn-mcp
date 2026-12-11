@@ -62,7 +62,7 @@ def shape_projections(
     lineup_input = [
         {"player_id": r["player_id"], "name": r["name"], "projected": r["projected"],
          "eligible_slots": r["_eligible"], "slot_id": r["_slot_id"],
-         "injury_status": r["injury_status"]}
+         "injury_status": r["injury_status"], "no_game": r["opponent"] in ("BYE", "NO TEAM")}
         for r in ordered
     ]
     assigned = optimal_lineup(lineup_input, slot_counts or {})

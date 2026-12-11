@@ -276,3 +276,13 @@ async def test_trade_targets_stops_after_the_trade_deadline(client):
         res = await c.call_tool("fantasy_trade_targets", {})
     assert res.data["trade_deadline_passed"] is True and res.data["ideas"] == []
     assert res.data["trade_deadline"] == "2025-12-09"
+
+
+def test_year_over_year_needs_a_real_baseline():
+    t = row(card(1, "RB", now=[9] * 7, last=[0.1] * 10))["trend"]
+    assert t["yoy_change_pct"] is None and not any("last season" in s for s in t["signals"])
+
+
+def test_player_without_an_nfl_team_is_not_on_bye():
+    r = row(card(1, "WR", now=[10] * 7, pro_team=0))
+    assert r["opponent"] == "NO TEAM" and "not on an NFL team" in r["trend"]["signals"] and r["_inactive"]

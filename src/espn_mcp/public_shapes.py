@@ -114,11 +114,23 @@ def shape_event(event: dict[str, Any], *, tournament: bool = False) -> dict[str,
         for name in (_l(_d(b).get("names")) or [_d(_d(b).get("media")).get("shortName")])  # summary uses media
         if isinstance(name, str) and name
     ]
+    status = _status(comp.get("status") or event.get("status"))
+    if status["state"] == "pre":
+        # Not started: ESPN fills in a placeholder "0.0" clock and period 0.
+        status["clock"] = None
+        status["period"] = None
+    elif status["state"] == "post":
+        # A finished game has no running clock (ESPN leaves a stale "12:00" or "0:00" behind); its
+        # period count comes from the line score when ESPN's status omits it (game summaries).
+        status["clock"] = None
+        if status["period"] is None:
+            periods = [len(_l(_d(c).get("linescores"))) for c in _l(comp.get("competitors"))]
+            status["period"] = max(periods) if periods and max(periods) > 0 else None
     out: dict[str, Any] = {
         "event_id": event.get("id"),
         "name": event.get("name"),
         "date": event.get("date") or comp.get("date"),
-        "status": _status(comp.get("status") or event.get("status")),
+        "status": status,
         "teams": [shape_competitor(c, tournament=tournament) for c in _l(comp.get("competitors"))],
         "headline": notes[0] if notes else None,
         "venue": venue.get("fullName"),

@@ -131,13 +131,28 @@ def register(mcp: FastMCP) -> None:
         return _guard(run)
 
     @mcp.tool(name="espn_team_schedule", annotations=_READ_ONLY)
-    def team_schedule(league: str, team: str, season: int | None = None) -> dict[str, Any]:
-        """A team's schedule and results for a season (omit season for the current one)."""
+    def team_schedule(
+        league: str, team: str, season: int | None = None, limit: int | None = None, upcoming_only: bool = False
+    ) -> dict[str, Any]:
+        """A team's schedule and results for a season (omit season for the current one).
+
+        upcoming_only -- only games not yet finished. limit -- 1 to 200: the N most recent finished
+        games, or with upcoming_only the next N games. Omit both for the whole season.
+        """
 
         def run() -> dict[str, Any]:
             lg = _league(league)
+            if limit is not None:
+                public.validate_limit(limit, 200)
             data = public.team_schedule(lg, public.validate_team(team), public.validate_season(season))
-            return shapes.shape_team_schedule(data, lg.key)
+            out = shapes.shape_team_schedule(data, lg.key)
+            games = out.get("games") or []
+            if upcoming_only:
+                games = [g for g in games if (g.get("status") or {}).get("state") in ("pre", "in")]
+                games = games[:limit] if limit else games
+            elif limit:
+                games = [g for g in games if (g.get("status") or {}).get("state") == "post"][-limit:]
+            return {**out, "games": games, "count": len(games)}
 
         return _guard(run)
 

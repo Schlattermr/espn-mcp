@@ -194,3 +194,28 @@ async def test_standings_sorted_best_first_and_divisions_option():
         await c.call_tool("espn_standings", {"league": "nfl", "divisions": True})
     assert [t["abbrev"] for t in res.data["groups"][0]["teams"]] == ["BUF", "NE", "TEN"]
     assert "level" not in route.calls[0].request.url.params and route.calls[1].request.url.params["level"] == "3"
+
+
+@respx.mock
+async def test_team_schedule_limit_and_upcoming_only():
+    def ev(eid, date, state):
+        return {"id": eid, "date": date, "competitions": [{"status": {"type": {"state": state}, "displayClock": "12:00"}, "competitors": [
+            {"team": {"id": "1"}, "linescores": [{}, {}, {}, {}]}, {"team": {"id": "2"}, "linescores": [{}, {}, {}, {}, {}]}]}]}
+    data = {"team": {"id": "16"}, "events": [ev("1", "2026-12-01", "post"), ev("2", "2026-12-08", "post"),
+                                             ev("3", "2026-12-15", "pre"), ev("4", "2026-12-22", "pre")]}
+    respx.get(f"{NFL}/teams/min/schedule").mock(return_value=httpx.Response(200, json=data))
+    async with Client(server.mcp) as c:
+        recent = await c.call_tool("espn_team_schedule", {"league": "nfl", "team": "min", "limit": 1})
+        nxt = await c.call_tool("espn_team_schedule", {"league": "nfl", "team": "min", "upcoming_only": True, "limit": 1})
+    assert [g["event_id"] for g in recent.data["games"]] == ["2"] and recent.data["count"] == 1
+    assert [g["event_id"] for g in nxt.data["games"]] == ["3"]
+    finished = recent.data["games"][0]["status"]
+    assert finished["clock"] is None and finished["period"] == 5  # overtime, from the line score
+
+
+def test_pregame_status_has_no_placeholder_clock():
+    from espn_mcp.public_shapes import shape_event
+
+    ev = {"id": "1", "competitions": [{"status": {"displayClock": "0.0", "period": 0, "type": {"state": "pre"}}, "competitors": []}]}
+    st = shape_event(ev)["status"]
+    assert st["clock"] is None and st["period"] is None

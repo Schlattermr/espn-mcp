@@ -244,7 +244,7 @@ def player_card(profile: dict[str, Any]) -> PrefabApp:
                 with Column(gap=4):
                     with Row(gap=4):
                         Metric(label="Season pts", value=_or_dash(season.get("points")))
-                        Metric(label="Projected", value=_or_dash(season.get("projected")), description="season")
+                        Metric(label="Projected", value=_or_dash(season.get("rest_of_season_projected")), description="rest of season")
                         Metric(label="Pos. rank", value=f"#{rank}" if rank is not None else _DASH)
                         _owned_metric(ownership)
                     if profile.get("outlook"):

@@ -79,5 +79,6 @@ from espn_mcp.shapes.transactions import (  # noqa: F401
     _transaction_team_name,
     shape_transactions,
     matching_transactions,
-    fill_trade_items,
+    merge_trades,
+    drop_resolved_pending,
 )

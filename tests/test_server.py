@@ -111,7 +111,7 @@ async def test_get_free_agents_tool(client, free_agents_json):
     assert result.data["position"] == "RB"
     assert result.data["sort"] == "projected"
     assert [p["name"] for p in result.data["players"]] == ["Waiver Back", "Sparse Receiver"]
-    assert result.data["players"][0]["season_projected"] == 113.78
+    assert result.data["players"][0]["rest_of_season_projected"] == 113.78
 
     req = route.calls.last.request
     assert req.url.params.get_list("view") == ["kona_player_info", "mStatus"]
@@ -634,19 +634,19 @@ async def test_get_transactions_tool(client, transactions_json, cached_index):
         result = await c.call_tool("fantasy_get_transactions", {})
     assert result.data["week"] == 2
     assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-fa", "t-trade"]
-    assert route.calls[0].request.url.params.get_list("view") == ["mTransactions2", "mTeam"]
-    # Fewer than `limit` rows this week, so the earlier week was read too.
+    assert route.calls[0].request.url.params.get_list("view") == ["mTransactions2", "mTeam", "mSettings"]
+    # The whole season is read, so the earlier week was read too.
     assert result.data["weeks_searched"] == [2, 1]
     assert route.calls.last.request.url.params.get("scoringPeriodId") == "1"
 
 
 @respx.mock
-async def test_get_transactions_stops_once_limit_is_reached(client, transactions_json, cached_index):
+async def test_get_transactions_reads_every_week_even_with_a_small_limit(client, transactions_json, cached_index):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool("fantasy_get_transactions", {"limit": 2})
-    assert len(result.data["transactions"]) == 2 and result.data["weeks_searched"] == [2]
-    assert route.call_count == 1
+    assert len(result.data["transactions"]) == 2 and result.data["weeks_searched"] == [2, 1]
+    assert route.call_count == 2
 
 
 @respx.mock

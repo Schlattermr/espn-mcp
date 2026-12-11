@@ -48,13 +48,16 @@ def _stat(player: dict[str, Any], *, period: int, source: int, season: int) -> f
     """appliedTotal of the stats[] item for ``period``/``source``/``season``, rounded.
 
     ESPN includes prior-season totals under the same period/source keys, so the
-    ``seasonId`` must match exactly. Returns None if no such item exists.
+    ``seasonId`` must match exactly. For the season line (period 0) ESPN also sends other
+    split types beside the real total (split 2 is always 0), so only split 0 counts there.
+    Returns None if no such item exists.
     """
     for stat in player.get("stats") or []:
         if (
             stat.get("scoringPeriodId") == period
             and stat.get("statSourceId") == source
             and stat.get("seasonId") == season
+            and (period != SEASON_PERIOD or stat.get("statSplitTypeId") in (None, 0))
         ):
             return _round(stat.get("appliedTotal"))
     return None

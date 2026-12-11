@@ -82,12 +82,16 @@ def _trade_summary(status: str | None, items: list[dict[str, Any]]) -> str:
     sides: dict[str, list[str]] = {}
     order: list[str] = []
     for item in items:
+        if item["action"] != "TRADE":
+            continue  # players dropped to make roster room are not part of what a team sends
         sender = item["from_team"] or "Unknown"
         if sender not in sides:
             sides[sender] = []
             order.append(sender)
         sides[sender].append(_item_display_name(item))
-    body = "; ".join(f"{team} sends {', '.join(sides[team])}" for team in order)
+    parts = [f"{team} sends {', '.join(sides[team])}" for team in order]
+    drops = [f"{i['from_team'] or 'Unknown'} drops {_item_display_name(i)}" for i in items if i["action"] == "DROP"]
+    body = "; ".join(parts + drops)
     status_word = (status or "").lower()
     return f"Trade {status_word}: {body}" if body else f"Trade {status_word}"
 
@@ -120,9 +124,11 @@ def _shape_transaction(
     espn_type = t.get("type")
     raw_items = t.get("items") or []
     norm_type, status = _normalize_transaction_type_status(espn_type, t.get("status"), raw_items)
+    if t.get("_outcome"):
+        status = t["_outcome"]
     items = [_shape_transaction_item(i, league, index_by_id) for i in raw_items]
     bid = t.get("bidAmount") or 0
-    return {
+    out = {
         "id": t.get("id"),
         "type": norm_type,
         "espn_type": espn_type,
@@ -135,6 +141,9 @@ def _shape_transaction(
         "items": items,
         "summary": _transaction_summary(norm_type, status, bid, items),
     }
+    if t.get("_steps"):
+        out["trade_steps"] = t["_steps"]
+    return out
 
 
 def _transaction_matches_team(t: dict[str, Any], team_id: int) -> bool:
@@ -148,32 +157,116 @@ def _is_lineup_only(t: dict[str, Any]) -> bool:
     return bool(items) and all(i.get("type") == "LINEUP" for i in items)
 
 
-def fill_trade_items(transactions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Give an item-less trade row (e.g. TRADE_ACCEPT) the players of the trade it is linked to.
+def _trade_chains(transactions: list[dict[str, Any]]) -> dict[Any, list[dict[str, Any]]]:
+    """Group trade rows into one list per trade, keyed by the root (proposal) id.
 
-    ESPN keeps a trade's players on the proposal; the acceptance/upholding rows point at it
-    through ``relatedTransactionId`` (or the proposal points at them) and carry no items.
+    ESPN records one trade as several rows: TRADE_PROPOSAL (with the players), then
+    TRADE_ACCEPT / TRADE_UPHOLD / TRADE_DECLINE / TRADE_VETO rows that point back at it
+    through ``relatedTransactionId`` and usually carry no players.
     """
-    by_id = {t.get("id"): t for t in transactions if t.get("id") is not None}
-    related_to: dict[Any, dict[str, Any]] = {}
-    for t in transactions:
-        if t.get("relatedTransactionId") is not None and t.get("items"):
-            related_to.setdefault(t["relatedTransactionId"], t)
-    out = []
-    for t in transactions:
-        if str(t.get("type") or "").startswith("TRADE_") and not t.get("items"):
-            source = by_id.get(t.get("relatedTransactionId")) or related_to.get(t.get("id"))
-            if source and source.get("items"):
-                t = {**t, "items": source["items"]}
-        out.append(t)
+    trades = [t for t in transactions if str(t.get("type") or "").startswith("TRADE_")]
+    parent = {t.get("id"): t.get("relatedTransactionId") for t in trades}
+
+    def root(tid: Any) -> Any:
+        seen = set()
+        while parent.get(tid) is not None and tid not in seen:
+            seen.add(tid)
+            tid = parent[tid]  # may be a row outside this fetch; it still names the trade
+        return tid
+
+    chains: dict[Any, list[dict[str, Any]]] = {}
+    for t in trades:
+        chains.setdefault(root(t.get("id")), []).append(t)
+    return chains
+
+
+def _past(ms: Any, now_ms: float) -> bool:
+    return isinstance(ms, (int, float)) and 0 < ms <= now_ms
+
+
+def _trade_outcome(rows: list[dict[str, Any]], deadline_ms: Any, now_ms: float) -> str | None:
+    by_type = {r.get("type"): r for r in rows}
+    if "TRADE_VETO" in by_type:
+        return "VETOED"
+    if "TRADE_DECLINE" in by_type:
+        return "DECLINED"
+    if "TRADE_UPHOLD" in by_type:
+        return "EXECUTED"
+    accept = by_type.get("TRADE_ACCEPT")
+    if accept is not None:
+        # Accepted trades run once any review period ends; ESPN marks that with EXECUTED or a past process date.
+        if accept.get("status") == "EXECUTED" or _past(accept.get("processDate"), now_ms):
+            return "EXECUTED"
+        return "ACCEPTED"
+    proposal = by_type.get("TRADE_PROPOSAL") or rows[0]
+    raw = proposal.get("status")
+    if raw in ("CANCELED", "CANCELLED", "FAILED", "VETOED", "DECLINED"):
+        return "CANCELED" if raw == "CANCELLED" else raw
+    if _past(proposal.get("expirationDate"), now_ms) or _past(deadline_ms, now_ms):
+        return "EXPIRED"  # never answered, and it can no longer go through
+    return "PROPOSED"
+
+
+def merge_trades(transactions: list[dict[str, Any]], *, deadline_ms: Any = None, now_ms: float | None = None) -> list[dict[str, Any]]:
+    """Replace each trade's several ESPN rows with one row carrying its players and final outcome."""
+    import time
+
+    now = time.time() * 1000 if now_ms is None else now_ms
+    chains = _trade_chains(transactions)
+    out = [t for t in transactions if not str(t.get("type") or "").startswith("TRADE_")]
+    for rows in chains.values():
+        rows = sorted(rows, key=lambda r: r.get("proposedDate") or 0)
+        with_items = next((r for r in rows if r.get("items")), None)
+        first, last = rows[0], rows[-1]
+        merged = {
+            **first,
+            "items": (with_items or first).get("items") or [],
+            "_outcome": _trade_outcome(rows, deadline_ms, now),
+            "processDate": last.get("processDate") or first.get("processDate"),
+            "_steps": [r.get("type") for r in rows],
+        }
+        out.append(merged)
     return out
 
 
+def _claimed_players(t: dict[str, Any]) -> frozenset[Any]:
+    return frozenset(i.get("playerId") for i in t.get("items") or [] if i.get("type") == "ADD")
+
+
+def drop_resolved_pending(transactions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hide a PENDING waiver claim once ESPN lists the same claim again with its result.
+
+    ESPN keeps the original PENDING row after the claim runs and adds a second row with the
+    outcome (EXECUTED or FAILED_*), so without this every processed claim shows up twice.
+    """
+    # Latest time each (team, players) claim was resolved; an older result must not hide a
+    # newer pending claim for the same player (claimed, dropped, then claimed again).
+    resolved: dict[tuple[Any, frozenset[Any]], float] = {}
+    for t in transactions:
+        if t.get("type") == "WAIVER" and t.get("status") != "PENDING" and _claimed_players(t):
+            key = (t.get("teamId"), _claimed_players(t))
+            when = t.get("processDate") or t.get("proposedDate") or 0
+            resolved[key] = max(resolved.get(key, 0), when)
+
+    def superseded(t: dict[str, Any]) -> bool:
+        if t.get("type") != "WAIVER" or t.get("status") != "PENDING":
+            return False
+        when = resolved.get((t.get("teamId"), _claimed_players(t)))
+        return when is not None and when >= (t.get("proposedDate") or 0)
+
+    return [t for t in transactions if not superseded(t)]
+
+
 def matching_transactions(
-    transactions: list[dict[str, Any]], *, team_id: int | None, include_lineup_moves: bool
+    transactions: list[dict[str, Any]],
+    *,
+    team_id: int | None,
+    include_lineup_moves: bool,
+    deadline_ms: Any = None,
+    now_ms: float | None = None,
 ) -> list[dict[str, Any]]:
     """The transactions the log would show for these filters, newest first."""
-    transactions = fill_trade_items(transactions)
+    transactions = drop_resolved_pending(merge_trades(transactions, deadline_ms=deadline_ms, now_ms=now_ms))
     if team_id is not None:
         transactions = [t for t in transactions if _transaction_matches_team(t, team_id)]
     if not include_lineup_moves:
@@ -188,10 +281,16 @@ def shape_transactions(
     team_id: int | None = None,
     limit: int = 25,
     include_lineup_moves: bool = False,
+    now_ms: float | None = None,
 ) -> dict[str, Any]:
-    """Shape ``mTransactions2`` (+ ``mTeam``) into the transaction log, newest first."""
+    """Shape ``mTransactions2`` (+ ``mTeam``, ``mSettings``) into the transaction log, newest first."""
+    deadline_ms = (((league.get("settings") or {}).get("tradeSettings")) or {}).get("deadlineDate")
     transactions = matching_transactions(
-        league.get("transactions") or [], team_id=team_id, include_lineup_moves=include_lineup_moves
+        league.get("transactions") or [],
+        team_id=team_id,
+        include_lineup_moves=include_lineup_moves,
+        deadline_ms=deadline_ms,
+        now_ms=now_ms,
     )[:limit]
     return {
         "week": league.get("scoringPeriodId"),

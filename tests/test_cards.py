@@ -146,7 +146,7 @@ def test_player_card_sparse_profile_does_not_raise():
         "league_status": "FREEAGENT",
         "owned_by": None,
         "ownership": {"percent_owned": None, "percent_started": None, "percent_change": None, "adp": None},
-        "season": {"year": 2026, "projected": None, "points": None, "positional_rank": None},
+        "season": {"year": 2026, "rest_of_season_projected": None, "points": None, "positional_rank": None},
         "last_season": None,
         "outlook": None,
         "game_log": [],

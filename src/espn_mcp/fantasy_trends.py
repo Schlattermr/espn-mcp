@@ -22,6 +22,7 @@ VOLATILE_CV = 0.60           # stdev / mean at or above this => boom/bust
 STEADY_CV = 0.35             # at or below this (with enough games) => steady
 YOY_PCT = 0.20               # season-over-season change worth flagging
 MIN_YOY_GAMES = 6            # games needed in *both* seasons for the year-over-year comparison
+MIN_YOY_BASE = 3.0           # last season's average must be at least this (no "+9050%" from 0.1 ppg)
 OUTLOOK_WEIGHTS = {"projection": 0.5, "last3": 0.25, "season_avg": 0.25}
 SWAP_MIN_GAIN = 1.5          # bench-vs-starter outlook gap worth mentioning (points)
 STARTABLE_SLACK = 1.0        # within this of the league's median starter => "startable"
@@ -72,7 +73,7 @@ def trend_metrics(player: dict[str, Any], season: int, week: int) -> dict[str, A
 
     # Last season comes from ESPN's season-total line: the weekly log only has its final few weeks.
     _, prev_games, prev_avg = season_line(player, season - 1, full_log=False)
-    yoy = round((avg - prev_avg) / prev_avg, 3) if avg is not None and prev_avg and prev_avg > 0 and n >= MIN_YOY_GAMES and (prev_games or 0) >= MIN_YOY_GAMES else None
+    yoy = round((avg - prev_avg) / prev_avg, 3) if avg is not None and prev_avg and prev_avg >= MIN_YOY_BASE and n >= MIN_YOY_GAMES and (prev_games or 0) >= MIN_YOY_GAMES else None
     trend = round((last3 - avg) / avg, 3) if last3 is not None and avg and avg > 0 and n >= MIN_TREND_GAMES else None
 
     projection = _stat(player, period=week, source=PROJECTION_SOURCE_ID, season=season)
@@ -136,9 +137,11 @@ def build_row(
     }
     if context["opponent"] == "BYE":
         trend["signals"].append("bye week")
+    elif context["opponent"] == "NO TEAM":
+        trend["signals"].append("not on an NFL team")
     if injury and injury not in ("ACTIVE", "NONE"):
         trend["signals"].append(f"injury status: {injury}")
-    row["_inactive"] = injury in INACTIVE_STATUSES or context["opponent"] == "BYE"
+    row["_inactive"] = injury in INACTIVE_STATUSES or context["opponent"] in ("BYE", "NO TEAM")
     row["_ir"] = slot_id == IR_SLOT
     return row
 

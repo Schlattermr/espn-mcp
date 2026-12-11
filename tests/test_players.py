@@ -91,3 +91,14 @@ def test_two_fantasy_players_with_one_name_still_ask():
     ]
     with pytest.raises(EspnError, match="matches 2 players"):
         resolve_player("Mike Williams", index)
+
+
+def test_misspelled_name_suggests_close_matches_with_ids():
+    index = [
+        {"id": 7, "fullName": "Tetairoa McMillan", "defaultPositionId": 3, "proTeamId": 29},
+        {"id": 8, "fullName": "Travis Kelce", "defaultPositionId": 4, "proTeamId": 12},
+    ]
+    ids_, unresolved = resolve_players(["Tetaiora McMilan", 8], index)
+    assert ids_ == [8]
+    assert unresolved[0]["candidates"][0]["player_id"] == 7
+    assert "Did you mean" in unresolved[0]["error"]

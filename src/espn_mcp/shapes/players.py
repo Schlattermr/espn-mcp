@@ -22,7 +22,7 @@ def shape_free_agent(entry: dict[str, Any], scoring_period: int, season: int) ->
         "status": entry.get("status"),
         "percent_owned": _round(ownership.get("percentOwned"), ndigits=1),
         "percent_change": _round(ownership.get("percentChange")),
-        "season_projected": _stat(
+        "rest_of_season_projected": _stat(
             player, period=SEASON_PERIOD, source=PROJECTION_SOURCE_ID, season=season
         ),
         "season_points": _stat(
@@ -40,6 +40,14 @@ def shape_free_agent(entry: dict[str, Any], scoring_period: int, season: int) ->
 
 
 _NON_STARTING_SLOTS = {BENCH_SLOT, IR_SLOT}
+
+# ESPN reports 170.0 for every player once the draft season is over: a placeholder, not an ADP.
+ADP_PLACEHOLDER = 170.0
+
+
+def _adp(ownership: dict[str, Any]) -> float | None:
+    adp = _round(ownership.get("averageDraftPosition"), ndigits=1)
+    return None if adp is None or adp == ADP_PLACEHOLDER or adp <= 0 else adp
 
 
 def _game_log(player: dict[str, Any], season: int) -> list[dict[str, Any]]:
@@ -108,11 +116,11 @@ def shape_player_card(entry: dict[str, Any], league: dict[str, Any]) -> dict[str
             "percent_owned": _round(ownership.get("percentOwned"), ndigits=1),
             "percent_started": _round(ownership.get("percentStarted"), ndigits=1),
             "percent_change": _round(ownership.get("percentChange"), ndigits=1),
-            "adp": _round(ownership.get("averageDraftPosition"), ndigits=1),
+            "adp": _adp(ownership),
         },
         "season": {
             "year": season,
-            "projected": _stat(player, period=SEASON_PERIOD, source=PROJECTION_SOURCE_ID, season=season),
+            "rest_of_season_projected": _stat(player, period=SEASON_PERIOD, source=PROJECTION_SOURCE_ID, season=season),
             "points": _stat(player, period=SEASON_PERIOD, source=ACTUAL_SOURCE_ID, season=season),
             "positional_rank": rank,
         },
@@ -217,7 +225,7 @@ def shape_comparison(
                     "kickoff": context["kickoff"],
                 },
                 "season": {
-                    "projected": _stat(player, period=SEASON_PERIOD, source=PROJECTION_SOURCE_ID, season=season),
+                    "rest_of_season_projected": _stat(player, period=SEASON_PERIOD, source=PROJECTION_SOURCE_ID, season=season),
                     "points": points,
                     "positional_rank": rank,
                     "games": games,

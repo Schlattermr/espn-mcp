@@ -42,7 +42,7 @@ def free_agent_filter(
     """Filter for available players, optionally by position, most-rostered first.
 
     For ``sort="projected"`` this asks for the PROJECTION_POOL most-rostered players instead of
-    ``limit``; the caller sorts them by season projection (see :func:`sort_by_projection`).
+    ``limit``; the caller sorts them by rest-of-season projection (see :func:`sort_by_projection`).
     """
     if not 1 <= limit <= MAX_LIMIT:
         raise FilterError(f"limit must be between 1 and {MAX_LIMIT} (got {limit}).")
@@ -67,19 +67,28 @@ def free_agent_filter(
 
 
 def season_projection(entry: dict[str, Any], season: int) -> float:
-    """A kona_player_info entry's season-long projected points (0.0 when ESPN has none)."""
+    """A kona_player_info entry's rest-of-season projected points (0.0 when ESPN has none).
+
+    Only the split-0 season line counts: ESPN also sends a split-2 line that is always 0.
+    """
     for s in (entry.get("player") or {}).get("stats") or []:
-        if s.get("seasonId") == season and s.get("statSourceId") == 1 and s.get("scoringPeriodId") == 0:
+        if (
+            s.get("seasonId") == season
+            and s.get("statSourceId") == 1
+            and s.get("scoringPeriodId") == 0
+            and s.get("statSplitTypeId") in (None, 0)
+        ):
             return float(s.get("appliedTotal") or 0.0)
     return 0.0
 
 
 def sort_by_projection(entries: list[dict[str, Any]], season: int) -> list[dict[str, Any]]:
-    """Entries ordered by season projection, highest first (stable for ties)."""
+    """Entries ordered by rest-of-season projection, highest first (stable for ties)."""
     return sorted(entries, key=lambda e: -season_projection(e, season))
 
 
 WEEKS_IN_SEASON = 18
+TOP_SCORING_PERIODS = 40
 
 
 def player_card_filter(player_ids: int | list[int], *, season: int) -> dict[str, Any]:
@@ -90,7 +99,8 @@ def player_card_filter(player_ids: int | list[int], *, season: int) -> dict[str,
     return {
         "players": {
             "filterIds": {"value": ids},
-            "filterStatsForTopScoringPeriodIds": {"value": 17, "additionalValue": stat_ids},
+            # 40 recent scoring periods reach back over all of last season; 17 only covered its last few weeks.
+            "filterStatsForTopScoringPeriodIds": {"value": TOP_SCORING_PERIODS, "additionalValue": stat_ids},
         }
     }
 

@@ -142,7 +142,7 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
   ESPN group (e.g. 100 = NCAA tournament).
 - `espn_game` — one game: score, team stats, statistical leaders, scoring plays.
 - `espn_standings` — standings by conference (or by division with `divisions: true`), best first.
-- `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results.
+- `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results (`limit` for the last N results, `upcoming_only` for the next games).
 - `espn_news` — recent headlines.
 - `espn_rankings` — AP Top 25 / Coaches Poll and similar (college leagues).
 - `espn_bracket_analysis` — **bracket research (read-only, never picks for you)**: every prior
@@ -165,7 +165,7 @@ Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-footb
 - `fantasy_get_matchup` — head-to-head for the current (or any) week with per-player points.
 - `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes.
 - `fantasy_get_free_agents` — available players by position, sorted by % rostered or projection.
-- `fantasy_get_transactions` — adds, drops, trades, waiver claims (pending included).
+- `fantasy_get_transactions` — the season's adds, drops, trades and waiver claims, newest first: one row per trade with its outcome, and pending claims shown until they run.
 - `fantasy_analyze_roster` — **trend analysis**: every player on your roster with season avg, median,
   floor/ceiling, last-3/last-5 form, hot/cold and boom/bust signals, year-over-year change vs last
   season, ESPN's weekly projection, and bench-vs-starter swap suggestions.

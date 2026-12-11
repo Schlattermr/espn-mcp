@@ -112,7 +112,7 @@ def shape_league_settings(league: dict[str, Any]) -> dict[str, Any]:
             "regular_season_weeks": schedule.get("matchupPeriodCount"),
             "matchup_weeks_per_period": schedule.get("matchupPeriodLength"),
             "playoff_teams": schedule.get("playoffTeamCount"),
-            "playoff_seeding": schedule.get("playoffSeedingRule"),
+            "playoff_seeding_tiebreaker": schedule.get("playoffSeedingRule"),  # ESPN: tiebreaker for equal records, not the seeding order
             "current_week": status.get("currentMatchupPeriod"),
             "final_week": status.get("finalScoringPeriod"),
         },
@@ -189,6 +189,6 @@ def shape_standings(league: dict[str, Any], my_team_id: int | None) -> dict[str,
         "season": league.get("seasonId"),
         "week": (league.get("status") or {}).get("currentMatchupPeriod"),
         "playoff_teams": schedule.get("playoffTeamCount"),
-        "playoff_seeding": schedule.get("playoffSeedingRule"),
+        "playoff_seeding_tiebreaker": schedule.get("playoffSeedingRule"),  # ESPN: tiebreaker for equal records, not the seeding order
         "teams": rows,
     }

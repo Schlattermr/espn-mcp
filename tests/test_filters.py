@@ -102,7 +102,7 @@ def test_player_card_filter_requests_totals_and_all_weekly_projections():
     players = out["players"]
     assert players["filterIds"] == {"value": [4242335]}
     top = players["filterStatsForTopScoringPeriodIds"]
-    assert top["value"] == 17
+    assert top["value"] == 40  # reaches all of last season
     assert top["additionalValue"][:3] == ["002026", "102026", "002025"]
     assert top["additionalValue"][3:] == [f"112026{w}" for w in range(1, 19)]
     assert len(top["additionalValue"]) == 21

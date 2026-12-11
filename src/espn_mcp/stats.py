@@ -47,8 +47,8 @@ STAT_NAMES: dict[int, str] = {
     93: "dst_blocked_kick_td",
     101: "dst_kick_return_td",
     102: "dst_punt_return_td",
-    103: "dst_fumble_return_td",
-    104: "dst_int_return_td",
+    103: "dst_int_return_td",
+    104: "dst_fumble_return_td",
     120: "dst_points_allowed",
     127: "dst_yards_allowed",
     # team context
@@ -76,7 +76,11 @@ def shape_stat_line(raw: dict[str, Any] | None) -> dict[str, int | float]:
 # Scoring-item ids (league settings) that don't appear in game logs, verified live.
 SCORING_STAT_NAMES: dict[int, str] = {
     **STAT_NAMES,
-    198: "fg_made_50_plus",  # scoring-item id; game logs use raw stat 74 for the same thing
+    198: "fg_made_50_59",  # scoring-item id; 74 (game logs) is 50+, 198 + 201 split it at 60
+    201: "fg_made_60_plus",
+    63: "fumble_recovered_td",
+    206: "two_point_return",
+    209: "one_point_safety",
     89: "dst_points_allowed_0",
     90: "dst_points_allowed_1_6",
     91: "dst_points_allowed_7_13",
