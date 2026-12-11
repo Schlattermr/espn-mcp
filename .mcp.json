@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "fantasy": {
+    "espn": {
       "command": "uv",
-      "args": ["run", "fantasy-mcp"]
+      "args": ["run", "espn-mcp"]
     }
   }
 }

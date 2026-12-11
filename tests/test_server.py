@@ -7,10 +7,10 @@ import respx
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from fantasy_mcp import server
-from fantasy_mcp.espn import EspnClient
-from fantasy_mcp.server import INSTRUCTIONS
-from fantasy_mcp.shapes import shape_player_card
+from espn_mcp import server
+from espn_mcp.espn import EspnClient
+from espn_mcp.server import INSTRUCTIONS
+from espn_mcp.shapes import shape_player_card
 from tests.conftest import LEAGUE_URL, PLAYERS_URL, SEASON_URL
 
 
@@ -33,7 +33,7 @@ def no_client():
 async def test_whoami_tool(client, league_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("whoami", {})
+        result = await c.call_tool("fantasy_whoami", {})
     assert result.data["team_name"] == "My Squad"
     assert result.data["league_name"] == "Test League"
     # League name only comes back with mSettings; mTeam alone has no "settings" key.
@@ -44,7 +44,7 @@ async def test_whoami_tool(client, league_json):
 async def test_get_my_team_tool(client, league_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_my_team", {})
+        result = await c.call_tool("fantasy_get_my_team", {})
     assert result.data["team_id"] == 3
     assert len(result.data["roster"]) == 3
 
@@ -54,7 +54,7 @@ async def test_tool_surfaces_auth_error(client):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(401, text="nope"))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="cookies"):
-            await c.call_tool("whoami", {})
+            await c.call_tool("fantasy_whoami", {})
 
 
 @respx.mock
@@ -64,7 +64,7 @@ async def test_tool_surfaces_bad_configured_team_id(settings, league_json):
     try:
         async with Client(server.mcp) as c:
             with pytest.raises(ToolError, match="ESPN_TEAM_ID"):
-                await c.call_tool("get_my_team", {})
+                await c.call_tool("fantasy_get_my_team", {})
     finally:
         server.set_client_for_tests(None)
 
@@ -73,7 +73,7 @@ async def test_tool_surfaces_bad_configured_team_id(settings, league_json):
 async def test_get_matchup_tool(client, matchup_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=matchup_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_matchup", {})
+        result = await c.call_tool("fantasy_get_matchup", {})
     assert result.data["week"] == 1
     assert result.data["my_team"]["team_id"] == 12
     assert result.data["opponent"]["team_id"] == 11
@@ -88,7 +88,7 @@ async def test_get_matchup_tool_missing_period_is_tool_error(client, matchup_jso
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=matchup_json))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="currentMatchupPeriod"):
-            await c.call_tool("get_matchup", {})
+            await c.call_tool("fantasy_get_matchup", {})
 
 
 @respx.mock
@@ -97,7 +97,7 @@ async def test_get_matchup_tool_bye_week_is_tool_error(client, matchup_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=matchup_json))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="week 2"):
-            await c.call_tool("get_matchup", {})
+            await c.call_tool("fantasy_get_matchup", {})
 
 
 @respx.mock
@@ -105,7 +105,7 @@ async def test_get_free_agents_tool(client, free_agents_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=free_agents_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "get_free_agents", {"position": "rb", "limit": 5, "sort": "projected"}
+            "fantasy_get_free_agents", {"position": "rb", "limit": 5, "sort": "projected"}
         )
     assert result.data["week"] == 1
     assert result.data["position"] == "RB"
@@ -129,7 +129,7 @@ async def test_get_free_agents_tool(client, free_agents_json):
 async def test_get_free_agents_defaults(client, free_agents_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=free_agents_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_free_agents", {})
+        result = await c.call_tool("fantasy_get_free_agents", {})
     assert result.data["position"] is None
     assert result.data["sort"] == "owned"
     sent = json.loads(route.calls.last.request.headers["x-fantasy-filter"])["players"]
@@ -144,7 +144,7 @@ async def test_get_free_agents_missing_period_is_tool_error(client, free_agents_
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=free_agents_json))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="scoringPeriodId"):
-            await c.call_tool("get_free_agents", {})
+            await c.call_tool("fantasy_get_free_agents", {})
 
 
 @respx.mock
@@ -152,7 +152,7 @@ async def test_get_free_agents_invalid_position_is_tool_error(client):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="position must be one of"):
-            await c.call_tool("get_free_agents", {"position": "FLEX"})
+            await c.call_tool("fantasy_get_free_agents", {"position": "FLEX"})
     assert not route.called
 
 
@@ -168,7 +168,7 @@ async def test_get_player_by_name(client, cached_index, player_card_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=[]))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_player", {"name": "jonathan taylor"})
+        result = await c.call_tool("fantasy_get_player", {"name": "jonathan taylor"})
     profile = json.loads(result.content[0].text)
     assert profile["player_id"] == 4242335
     assert profile["name"] == "Card Back"
@@ -190,7 +190,7 @@ async def test_get_player_by_id_skips_index(client, player_card_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=player_card_json))
     index_route = respx.get(PLAYERS_URL).mock(return_value=httpx.Response(200, json=[]))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_player", {"player_id": 4242335})
+        result = await c.call_tool("fantasy_get_player", {"player_id": 4242335})
     assert json.loads(result.content[0].text)["player_id"] == 4242335
     assert not index_route.called
 
@@ -202,8 +202,8 @@ async def test_get_player_fetches_and_caches_index(client, players_index, player
     server.set_players_index_for_tests(None)
     try:
         async with Client(server.mcp) as c:
-            await c.call_tool("get_player", {"name": "Jonathan Taylor"})
-            await c.call_tool("get_player", {"name": "Jonathan Taylor"})
+            await c.call_tool("fantasy_get_player", {"name": "Jonathan Taylor"})
+            await c.call_tool("fantasy_get_player", {"name": "Jonathan Taylor"})
     finally:
         server.set_players_index_for_tests(None)
     assert index_route.call_count == 1
@@ -215,7 +215,7 @@ async def test_get_player_requires_exactly_one_arg(client, args):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="exactly one of name or player_id"):
-            await c.call_tool("get_player", args)
+            await c.call_tool("fantasy_get_player", args)
     assert not route.called
 
 
@@ -224,7 +224,7 @@ async def test_get_player_ambiguous_name_is_tool_error(client, cached_index):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="id 4572680"):
-            await c.call_tool("get_player", {"name": "tucker"})
+            await c.call_tool("fantasy_get_player", {"name": "tucker"})
     assert not route.called
 
 
@@ -233,15 +233,15 @@ async def test_get_player_unknown_id_is_tool_error(client):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={"players": [], "teams": []}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="no player with id 42"):
-            await c.call_tool("get_player", {"player_id": 42})
+            await c.call_tool("fantasy_get_player", {"player_id": 42})
 
 
 async def test_get_player_is_registered_as_an_app(client):
     async with Client(server.mcp) as c:
         tools = await c.list_tools()
-    tool = next(t for t in tools if t.name == "get_player")
+    tool = next(t for t in tools if t.name == "fantasy_get_player")
     assert tool.meta["ui"]["resourceUri"].startswith("ui://prefab/")
-    assert all("ui" not in (t.meta or {}) for t in tools if t.name not in ("get_player", "setup"))
+    assert all("ui" not in (t.meta or {}) for t in tools if t.name not in ("fantasy_get_player", "fantasy_setup", "fantasy_save_settings"))
 
 
 @respx.mock
@@ -253,7 +253,7 @@ async def test_get_player_card_failure_still_returns_json(client, player_card_js
 
     monkeypatch.setattr(server, "player_card", boom)
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_player", {"player_id": 4242335})
+        result = await c.call_tool("fantasy_get_player", {"player_id": 4242335})
     assert json.loads(result.content[0].text)["player_id"] == 4242335
     assert not (result.structured_content or {}).get("$prefab")
 
@@ -262,7 +262,7 @@ async def test_get_player_card_failure_still_returns_json(client, player_card_js
 async def test_get_league_settings_tool(client, league_settings_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_settings_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_league_settings", {})
+        result = await c.call_tool("fantasy_get_league_settings", {})
     assert result.data["league_name"] == "Test League"
     assert result.data["scoring"]["ppr"] == 1
     assert result.data["roster"]["lineup"]["FLEX"] == 1
@@ -299,7 +299,7 @@ async def test_get_projections_tool(client, cached_schedules, roster_settings_js
 
     route = respx.get(LEAGUE_URL).mock(side_effect=respond)
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_projections", {"week": 2})
+        result = await c.call_tool("fantasy_get_projections", {"week": 2})
     assert result.data["week"] == 2
     assert result.data["changes"]["start"][0]["name"] == "WR Bench"
     calls = [r.request for r in route.calls]
@@ -327,7 +327,7 @@ async def test_get_projections_defaults_to_current_week(client, cached_schedules
 
     route = respx.get(LEAGUE_URL).mock(side_effect=respond)
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_projections", {})
+        result = await c.call_tool("fantasy_get_projections", {})
     assert result.data["week"] == 1
     assert route.calls[1].request.url.params["scoringPeriodId"] == "1"
 
@@ -338,7 +338,7 @@ async def test_get_projections_rejects_bad_week(client, week):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="week must be between 1 and 18"):
-            await c.call_tool("get_projections", {"week": week})
+            await c.call_tool("fantasy_get_projections", {"week": week})
     assert not route.called
 
 
@@ -346,7 +346,7 @@ async def test_get_projections_rejects_bad_week(client, week):
 async def test_get_standings_tool(client, standings_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=standings_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_standings", {})
+        result = await c.call_tool("fantasy_get_standings", {})
     assert route.calls.last.request.url.params.get_list("view") == ["mTeam", "mStandings", "mSettings"]
     assert [t["is_me"] for t in result.data["teams"]] == [True, False, False, False]
     assert result.data["teams"][0]["owner"] == "Alex Owner"
@@ -358,7 +358,7 @@ async def test_get_standings_without_a_matching_team_still_returns(settings, sta
     server.set_client_for_tests(EspnClient(dataclasses.replace(settings, swid="{NOBODY}")))
     try:
         async with Client(server.mcp) as c:
-            result = await c.call_tool("get_standings", {})
+            result = await c.call_tool("fantasy_get_standings", {})
     finally:
         server.set_client_for_tests(None)
     assert len(result.data["teams"]) == 4 and not any(t["is_me"] for t in result.data["teams"])
@@ -368,7 +368,7 @@ async def test_get_standings_without_a_matching_team_still_returns(settings, sta
 async def test_compare_players_tool(client, cached_index, cached_schedules, compare_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=compare_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("compare_players", {"players": ["Jonathan Taylor", "4361370"], "week": 2})
+        result = await c.call_tool("fantasy_compare_players", {"players": ["Jonathan Taylor", "4361370"], "week": 2})
     req = route.calls.last.request
     assert req.url.params.get_list("view") == ["kona_playercard", "mTeam", "mStatus"]
     assert req.url.params["scoringPeriodId"] == "2"
@@ -388,7 +388,7 @@ async def test_compare_players_default_week_reads_status_first(client, cached_in
 
     route = respx.get(LEAGUE_URL).mock(side_effect=respond)
     async with Client(server.mcp) as c:
-        result = await c.call_tool("compare_players", {"players": [4242335, 4361370]})
+        result = await c.call_tool("fantasy_compare_players", {"players": [4242335, 4361370]})
     assert result.data["week"] == 1
     assert route.calls[0].request.url.params.get_list("view") == ["mStatus"]
     assert route.calls[1].request.url.params["scoringPeriodId"] == "1"
@@ -398,7 +398,7 @@ async def test_compare_players_default_week_reads_status_first(client, cached_in
 async def test_compare_players_partial_resolution(client, cached_index, cached_schedules, compare_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=compare_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("compare_players", {"players": ["Jonathan Taylor", "tucker"], "week": 2})
+        result = await c.call_tool("fantasy_compare_players", {"players": ["Jonathan Taylor", "tucker"], "week": 2})
     assert [p["name"] for p in result.data["players"]] == ["Compare Back"]
     assert result.data["unresolved"][0]["input"] == "tucker"
     assert "id 4572680" in result.data["unresolved"][0]["error"]
@@ -410,7 +410,7 @@ async def test_compare_players_count_validation(client, players):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="between 2 and 6"):
-            await c.call_tool("compare_players", {"players": players})
+            await c.call_tool("fantasy_compare_players", {"players": players})
     assert not route.called
 
 
@@ -419,7 +419,7 @@ async def test_compare_players_all_unresolved_is_tool_error(client, cached_index
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="Nobody Real"):
-            await c.call_tool("compare_players", {"players": ["Nobody Real", "Nobody Else"], "week": 2})
+            await c.call_tool("fantasy_compare_players", {"players": ["Nobody Real", "Nobody Else"], "week": 2})
     assert not route.called
 
 
@@ -444,8 +444,8 @@ async def test_get_projections_fetches_and_caches_schedules(client, roster_setti
     server.set_pro_schedules_for_tests(None)
     try:
         async with Client(server.mcp) as c:
-            await c.call_tool("get_projections", {"week": 2})
-            result = await c.call_tool("get_projections", {"week": 2})
+            await c.call_tool("fantasy_get_projections", {"week": 2})
+            result = await c.call_tool("fantasy_get_projections", {"week": 2})
     finally:
         server.set_pro_schedules_for_tests(None)
     assert sched.call_count == 1
@@ -458,7 +458,7 @@ async def test_get_matchup_past_or_future_week(client, matchup_json):
     matchup_json["scoringPeriodId"] = 2
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=matchup_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_matchup", {"week": 2})
+        result = await c.call_tool("fantasy_get_matchup", {"week": 2})
     assert route.calls.last.request.url.params["scoringPeriodId"] == "2"
     assert result.data["week"] == 2 and result.data["current_week"] == 1
     assert result.data["status"] == "UPCOMING"
@@ -468,7 +468,7 @@ async def test_get_matchup_past_or_future_week(client, matchup_json):
 async def test_get_matchup_default_has_no_scoring_period(client, matchup_json):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=matchup_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_matchup", {})
+        result = await c.call_tool("fantasy_get_matchup", {})
     assert "scoringPeriodId" not in route.calls.last.request.url.params
     assert result.data["week"] == 1 and result.data["current_week"] == 1
 
@@ -479,7 +479,7 @@ async def test_get_matchup_rejects_bad_week(client, week):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="week must be between 1 and 18"):
-            await c.call_tool("get_matchup", {"week": week})
+            await c.call_tool("fantasy_get_matchup", {"week": week})
     assert not route.called
 
 
@@ -488,7 +488,7 @@ async def test_get_matchup_rejects_bad_week(client, week):
 async def test_get_team_tool(client, league_json, team, expected_id):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_team", {"team": team})
+        result = await c.call_tool("fantasy_get_team", {"team": team})
     assert route.calls.last.request.url.params.get_list("view") == ["mTeam", "mRoster"]
     assert result.data["team_id"] == expected_id
     assert "owner" in result.data
@@ -501,40 +501,44 @@ async def test_get_team_unknown_lists_teams(client, league_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match=r"Rival Team \(RIV, id 5\)"):
-            await c.call_tool("get_team", {"team": "nobody"})
+            await c.call_tool("fantasy_get_team", {"team": "nobody"})
 
 
 @respx.mock
 async def test_get_my_team_rows_now_include_projected(client, league_json):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_my_team", {})
+        result = await c.call_tool("fantasy_get_my_team", {})
     assert result.data["owner"] == "Alex Owner"
     assert next(p for p in result.data["roster"] if p["name"] == "Josh Allen")["projected"] == 22.4
 
 
-async def test_thirteen_tools_registered(client):
+async def test_all_tools_registered(client):
     async with Client(server.mcp) as c:
         names = sorted(t.name for t in await c.list_tools())
-    assert names == ["compare_players", "get_free_agents", "get_league_settings", "get_matchup",
-                     "get_my_team", "get_player", "get_projections", "get_standings", "get_team",
-                     "get_transactions", "save_settings", "setup", "whoami"]
+    assert names == sorted([
+        "fantasy_compare_players", "fantasy_get_free_agents", "fantasy_get_league_settings", "fantasy_get_matchup",
+        "fantasy_get_my_team", "fantasy_get_player", "fantasy_get_projections", "fantasy_get_standings",
+        "fantasy_get_team", "fantasy_get_transactions", "fantasy_save_settings", "fantasy_setup", "fantasy_whoami",
+        "espn_game", "espn_list_leagues", "espn_ncaa_tournament", "espn_news", "espn_rankings",
+        "espn_scoreboard", "espn_standings", "espn_team", "espn_team_schedule", "espn_teams",
+    ])
 
 
 def test_instructions_mention_get_transactions():
-    assert "get_transactions" in INSTRUCTIONS
+    assert "fantasy_get_transactions" in INSTRUCTIONS
     assert "no transaction data" not in INSTRUCTIONS
 
 
 async def test_setup_tool_returns_card_without_cookies(isolated_config_path, monkeypatch):
-    from fantasy_mcp import settings_store
+    from espn_mcp import settings_store
 
-    monkeypatch.setattr("fantasy_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     settings_store.save({"ESPN_S2": "secret-s2", "ESPN_SWID": "{SECRET}", "ESPN_LEAGUE_ID": "4242"})
     async with Client(server.mcp) as c:
-        tool = next(t for t in await c.list_tools() if t.name == "setup")
+        tool = next(t for t in await c.list_tools() if t.name == "fantasy_setup")
         assert tool.meta["ui"]["resourceUri"].startswith("ui://prefab/")
-        result = await c.call_tool("setup", {})
+        result = await c.call_tool("fantasy_setup", {})
     assert "setup card" in result.content[0].text.lower()
     dumped = json.dumps(result.structured_content)
     assert "secret-s2" not in dumped and "{SECRET}" not in dumped
@@ -542,22 +546,22 @@ async def test_setup_tool_returns_card_without_cookies(isolated_config_path, mon
 
 
 async def test_unconfigured_tool_points_at_setup(monkeypatch, no_client):
-    monkeypatch.setattr("fantasy_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     for key in ("ESPN_S2", "ESPN_SWID", "ESPN_LEAGUE_ID"):
         monkeypatch.delenv(key, raising=False)
     async with Client(server.mcp) as c:
-        with pytest.raises(ToolError, match="setup"):
-            await c.call_tool("get_my_team", {})
+        with pytest.raises(ToolError, match="fantasy_setup"):
+            await c.call_tool("fantasy_get_my_team", {})
 
 
 @respx.mock
 async def test_save_settings_writes_file_and_verifies(league_json, isolated_config_path, monkeypatch, no_client):
-    monkeypatch.setattr("fantasy_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")  # LEAGUE_URL is the 2026 endpoint
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "save_settings", {"espn_s2": " s2-cookie ", "swid": "{ABC-123}", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": " s2-cookie ", "swid": "{ABC-123}", "league_id": "4242"}
         )
     assert result.data == {"ok": True, "league_name": "Test League", "team_name": "My Squad", "season": 2026}
     saved = json.loads(isolated_config_path.read_text())
@@ -566,12 +570,12 @@ async def test_save_settings_writes_file_and_verifies(league_json, isolated_conf
 
 @respx.mock
 async def test_save_settings_reports_bad_cookies_but_keeps_values(isolated_config_path, monkeypatch, no_client):
-    monkeypatch.setattr("fantasy_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("ESPN_SEASON", "2026")
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(401))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "save_settings", {"espn_s2": "bad", "swid": "{ABC-123}", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": "bad", "swid": "{ABC-123}", "league_id": "4242"}
         )
     assert result.data["ok"] is False
     assert "cookies" in result.data["error"]
@@ -581,7 +585,7 @@ async def test_save_settings_reports_bad_cookies_but_keeps_values(isolated_confi
 async def test_save_settings_rejects_swid_without_braces(isolated_config_path):
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "save_settings", {"espn_s2": "s2", "swid": "ABC-123", "league_id": "4242"}
+            "fantasy_save_settings", {"espn_s2": "s2", "swid": "ABC-123", "league_id": "4242"}
         )
     assert result.data["ok"] is False
     assert "curly braces" in result.data["error"]
@@ -591,7 +595,7 @@ async def test_save_settings_rejects_swid_without_braces(isolated_config_path):
 async def test_save_settings_rejects_non_numeric_league_id(isolated_config_path):
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "abc"}
+            "fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": "abc"}
         )
     assert result.data["ok"] is False
     assert "League ID" in result.data["error"]
@@ -599,7 +603,7 @@ async def test_save_settings_rejects_non_numeric_league_id(isolated_config_path)
 
 async def test_save_settings_missing_argument_never_raises_or_echoes(isolated_config_path):
     async with Client(server.mcp) as c:
-        result = await c.call_tool("save_settings", {"espn_s2": "SECRET_S2", "swid": "{SECRET}"})
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "SECRET_S2", "swid": "{SECRET}"})
     assert result.data["ok"] is False
     assert "SECRET" not in json.dumps(result.data)
     assert not isolated_config_path.exists()
@@ -608,10 +612,10 @@ async def test_save_settings_missing_argument_never_raises_or_echoes(isolated_co
 @respx.mock
 async def test_save_settings_accepts_numeric_league_id(league_json, isolated_config_path, monkeypatch, no_client):
     monkeypatch.setenv("ESPN_SEASON", "2026")
-    monkeypatch.setattr("fantasy_mcp.config.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr("espn_mcp.config.load_dotenv", lambda *a, **k: None)
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=league_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": 4242})
+        result = await c.call_tool("fantasy_save_settings", {"espn_s2": "s2", "swid": "{ABC-123}", "league_id": 4242})
     assert result.data["ok"] is True
     assert json.loads(isolated_config_path.read_text())["ESPN_LEAGUE_ID"] == "4242"
 
@@ -620,7 +624,7 @@ async def test_save_settings_accepts_numeric_league_id(league_json, isolated_con
 async def test_get_transactions_tool(client, transactions_json, cached_index):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_transactions", {})
+        result = await c.call_tool("fantasy_get_transactions", {})
     assert result.data["week"] == 2
     assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-fa", "t-trade"]
     assert route.calls.last.request.url.params.get_list("view") == ["mTransactions2", "mTeam"]
@@ -631,7 +635,7 @@ async def test_get_transactions_team_by_name_and_include_lineup_moves(client, tr
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
     async with Client(server.mcp) as c:
         result = await c.call_tool(
-            "get_transactions", {"team": "Rival Team", "include_lineup_moves": True}
+            "fantasy_get_transactions", {"team": "Rival Team", "include_lineup_moves": True}
         )
     assert [t["id"] for t in result.data["transactions"]] == ["t-lineup", "t-fa", "t-trade"]
 
@@ -640,7 +644,7 @@ async def test_get_transactions_team_by_name_and_include_lineup_moves(client, tr
 async def test_get_transactions_team_by_id(client, transactions_json, cached_index):
     respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json=transactions_json))
     async with Client(server.mcp) as c:
-        result = await c.call_tool("get_transactions", {"team": 12})
+        result = await c.call_tool("fantasy_get_transactions", {"team": 12})
     assert [t["id"] for t in result.data["transactions"]] == ["t-waiver", "t-trade"]
 
 
@@ -649,9 +653,9 @@ async def test_get_transactions_invalid_limit_is_tool_error(client):
     route = respx.get(LEAGUE_URL).mock(return_value=httpx.Response(200, json={}))
     async with Client(server.mcp) as c:
         with pytest.raises(ToolError, match="limit must be between 1 and 100"):
-            await c.call_tool("get_transactions", {"limit": 0})
+            await c.call_tool("fantasy_get_transactions", {"limit": 0})
         with pytest.raises(ToolError, match="limit must be between 1 and 100"):
-            await c.call_tool("get_transactions", {"limit": 101})
+            await c.call_tool("fantasy_get_transactions", {"limit": 101})
     assert not route.called
 
 
@@ -662,8 +666,8 @@ async def test_get_transactions_fetches_index_once(client, transactions_json, pl
     server.set_players_index_for_tests(None)
     try:
         async with Client(server.mcp) as c:
-            await c.call_tool("get_transactions", {})
-            await c.call_tool("get_transactions", {})
+            await c.call_tool("fantasy_get_transactions", {})
+            await c.call_tool("fantasy_get_transactions", {})
     finally:
         server.set_players_index_for_tests(None)
     assert index_route.call_count == 1
@@ -677,7 +681,7 @@ async def test_get_transactions_skips_index_fetch_when_no_items(client):
     server.set_players_index_for_tests(None)
     try:
         async with Client(server.mcp) as c:
-            result = await c.call_tool("get_transactions", {})
+            result = await c.call_tool("fantasy_get_transactions", {})
     finally:
         server.set_players_index_for_tests(None)
     assert result.data == {"week": 1, "transactions": []}

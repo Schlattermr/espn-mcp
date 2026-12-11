@@ -1,8 +1,8 @@
 """Per-user saved ESPN settings (written by the in-chat setup card).
 
 Lives in the platform config directory, e.g.
-``~/Library/Application Support/fantasy-mcp/config.json`` on macOS,
-``%LOCALAPPDATA%\\fantasy-mcp\\config.json`` on Windows, ``~/.config/fantasy-mcp/config.json``
+``~/Library/Application Support/espn-mcp/config.json`` on macOS,
+``%LOCALAPPDATA%\\espn-mcp\\config.json`` on Windows, ``~/.config/espn-mcp/config.json``
 on Linux. Values are the same ESPN_* keys the environment uses.
 
 On Windows the 0600 mode only affects the read-only attribute; confidentiality there
@@ -21,7 +21,7 @@ KEYS = ("ESPN_S2", "ESPN_SWID", "ESPN_LEAGUE_ID", "ESPN_SEASON", "ESPN_TEAM_ID")
 
 
 def config_path() -> Path:
-    return Path(user_config_dir("fantasy-mcp", appauthor=False)) / "config.json"
+    return Path(user_config_dir("espn-mcp", appauthor=False)) / "config.json"
 
 
 def load() -> dict[str, str]:

@@ -5,7 +5,7 @@ import httpx
 import pytest
 import respx
 
-from fantasy_mcp.espn import (
+from espn_mcp.espn import (
     EspnAuthError,
     EspnClient,
     EspnError,

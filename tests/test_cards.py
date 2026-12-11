@@ -1,7 +1,7 @@
 import json
 
-from fantasy_mcp.cards import player_card, setup_card, stat_line
-from fantasy_mcp.shapes import shape_player_card
+from espn_mcp.cards import player_card, setup_card, stat_line
+from espn_mcp.shapes import shape_player_card
 
 
 def test_qb_line():
@@ -228,7 +228,7 @@ def test_setup_card_has_password_inputs_and_calls_save_settings():
     submit = form["onSubmit"]
     submit = submit[0] if isinstance(submit, list) else submit
     assert submit["action"] == "toolCall"
-    assert submit["tool"] == "save_settings"
+    assert submit["tool"] == "fantasy_save_settings"
     assert submit["arguments"] == {
         "espn_s2": "{{ espn_s2 }}",
         "swid": "{{ swid }}",
@@ -250,7 +250,7 @@ def test_setup_card_explains_where_cookies_are():
     for phrase in ("Inspect", "Application", "Cookies", "espn_s2", "SWID", "URL-decoded"):
         assert phrase in text
     (link,) = _nodes(app, "Link")
-    assert "fantasy-football-mcp#get-your-espn-cookies-and-league-id" in link["href"]
+    assert "espn-mcp#get-your-espn-cookies-and-league-id" in link["href"]
 
 
 def test_setup_card_result_alerts_bound_to_save_settings_shape():

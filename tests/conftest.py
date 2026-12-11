@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fantasy_mcp.config import Settings
+from espn_mcp.config import Settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -91,7 +91,19 @@ def transactions_json() -> dict:
 @pytest.fixture(autouse=True)
 def isolated_config_path(tmp_path, monkeypatch):
     """Every test gets its own settings file; never read or write the developer's real one."""
-    from fantasy_mcp import settings_store
+    from espn_mcp import settings_store
 
-    monkeypatch.setattr(settings_store, "user_config_dir", lambda *a, **k: str(tmp_path / "fantasy-mcp"))
-    return tmp_path / "fantasy-mcp" / "config.json"
+    monkeypatch.setattr(settings_store, "user_config_dir", lambda *a, **k: str(tmp_path / "espn-mcp"))
+    return tmp_path / "espn-mcp" / "config.json"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_http_and_secrets():
+    """No cache, rate limit, or remembered secrets leaking between tests."""
+    from espn_mcp import http, safety
+
+    http.reset_for_tests()
+    safety.clear_secrets_for_tests()
+    yield
+    http.reset_for_tests()
+    safety.clear_secrets_for_tests()

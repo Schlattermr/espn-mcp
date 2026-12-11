@@ -2,8 +2,8 @@ import datetime as dt
 
 import pytest
 
-from fantasy_mcp import settings_store
-from fantasy_mcp.config import ConfigError, Settings, load_settings
+from espn_mcp import settings_store
+from espn_mcp.config import ConfigError, Settings, load_settings
 
 REQUIRED = {
     "ESPN_S2": "s2-cookie",

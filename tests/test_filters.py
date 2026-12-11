@@ -1,6 +1,6 @@
 import pytest
 
-from fantasy_mcp.filters import (
+from espn_mcp.filters import (
     MAX_LIMIT,
     FilterError,
     POSITION_SLOTS,

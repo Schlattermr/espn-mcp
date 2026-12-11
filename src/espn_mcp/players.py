@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from fantasy_mcp import ids
-from fantasy_mcp.espn import EspnError
+from espn_mcp import ids
+from espn_mcp.espn import EspnError
 
 MAX_CANDIDATES = 8
 _DROP = re.compile(r"[.'’]")

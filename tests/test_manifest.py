@@ -4,8 +4,8 @@ import json
 import tomllib
 from pathlib import Path
 
-from fantasy_mcp.config import _REQUIRED
-from fantasy_mcp.server import INSTRUCTIONS
+from espn_mcp.config import _REQUIRED
+from espn_mcp.server import INSTRUCTIONS
 
 ROOT = Path(__file__).resolve().parent.parent
 

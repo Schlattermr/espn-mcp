@@ -1,4 +1,4 @@
-from fantasy_mcp.ids import LINEUP_SLOTS, POSITIONS, PRO_TEAMS, name
+from espn_mcp.ids import LINEUP_SLOTS, POSITIONS, PRO_TEAMS, name
 
 
 def test_known_ids():

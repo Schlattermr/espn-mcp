@@ -276,7 +276,7 @@ def player_card(profile: dict[str, Any]) -> PrefabApp:
     return app
 
 
-README_COOKIES = "https://github.com/jolfr/fantasy-football-mcp#get-your-espn-cookies-and-league-id"
+README_COOKIES = "https://github.com/schlattermr/espn-mcp#get-your-espn-cookies-and-league-id"
 
 _COOKIE_STEPS = (
     "Open fantasy.espn.com in Chrome (or Edge/Brave) and make sure you're logged in.",
@@ -293,7 +293,7 @@ def setup_card(current: dict[str, Any]) -> PrefabApp:
     """Build the in-chat setup form. ``current`` may carry ``league_id``; cookies are never pre-filled."""
     league_id = current.get("league_id")
     save = CallTool(
-        "save_settings",
+        "fantasy_save_settings",
         arguments={"espn_s2": "{{ espn_s2 }}", "swid": "{{ swid }}", "league_id": "{{ league_id }}"},
         on_success=SetState("result", RESULT),
         on_error=SetState("result", {"ok": False, "error": "Couldn't reach the server: {{ $error }}"}),

@@ -1,4 +1,4 @@
-from fantasy_mcp.stats import STAT_NAMES, scoring_name, shape_stat_line
+from espn_mcp.stats import STAT_NAMES, scoring_name, shape_stat_line
 
 
 def test_maps_known_ids_drops_unknown_and_zero():

@@ -1,8 +1,8 @@
 import pytest
 
-from fantasy_mcp import shapes
-from fantasy_mcp.schedules import iso_utc
-from fantasy_mcp.espn import EspnError
+from espn_mcp import shapes
+from espn_mcp.schedules import iso_utc
+from espn_mcp.espn import EspnError
 
 
 def test_shape_team_orders_starters_first_and_maps_ids(league_json):

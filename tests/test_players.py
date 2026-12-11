@@ -1,7 +1,7 @@
 import pytest
 
-from fantasy_mcp.espn import EspnError
-from fantasy_mcp.players import is_id_like, needs_index, resolve_player, resolve_players
+from espn_mcp.espn import EspnError
+from espn_mcp.players import is_id_like, needs_index, resolve_player, resolve_players
 
 
 def test_exact_match(players_index):

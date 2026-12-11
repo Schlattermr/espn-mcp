@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 
-from fantasy_mcp import settings_store
+from espn_mcp import safety, settings_store
 
 
 class ConfigError(Exception):
@@ -65,7 +65,7 @@ def load_settings(load_dotenv_file: bool = True) -> Settings:
     if missing:
         raise ConfigError(
             "ESPN league not configured (missing " + ", ".join(missing) + "). "
-            "Call the setup tool to show the setup card, or set the values in the "
+            "Call the fantasy_setup tool to show the setup card, or set the values in the "
             "extension's settings in Claude Desktop, or, for a local checkout, "
             "copy .env.example to .env and fill them in."
         )
@@ -73,6 +73,7 @@ def load_settings(load_dotenv_file: bool = True) -> Settings:
     season_raw = _value("ESPN_SEASON", saved)
     team_raw = _value("ESPN_TEAM_ID", saved)
 
+    safety.register_secrets(required["ESPN_S2"], required["ESPN_SWID"])
     return Settings(
         espn_s2=required["ESPN_S2"],
         swid=required["ESPN_SWID"],

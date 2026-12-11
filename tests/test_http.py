@@ -1,0 +1,81 @@
+import httpx
+import pytest
+import respx
+
+from espn_mcp import http
+
+PUBLIC = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+FANTASY = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://site.api.espn.com/x",  # not https
+        "https://evil.example.com/x",
+        "https://site.api.espn.com.evil.example.com/x",
+        "https://user:pw@site.api.espn.com/x",
+        "https://site.api.espn.com:8443/x",
+        "https://169.254.169.254/latest/meta-data",
+        "file:///etc/passwd",
+    ],
+)
+def test_blocks_non_espn_urls(url):
+    with pytest.raises(http.HttpError, match="Blocked"):
+        http.get_json(url)
+
+
+def test_cookies_never_go_to_public_hosts():
+    with pytest.raises(http.HttpError, match="credentials"):
+        http.get_json(PUBLIC, cookies={"espn_s2": "x"})
+
+
+@respx.mock
+def test_public_requests_carry_no_cookie_header():
+    route = respx.get(PUBLIC).mock(return_value=httpx.Response(200, json={"ok": 1}))
+    assert http.get_json(PUBLIC) == {"ok": 1}
+    assert "cookie" not in route.calls.last.request.headers
+
+
+@respx.mock
+def test_redirects_are_not_followed_so_cookies_cannot_leak():
+    respx.get(FANTASY).mock(return_value=httpx.Response(302, headers={"location": "https://evil.example.com/"}))
+    other = respx.get("https://evil.example.com/").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(http.HttpStatusError) as exc:
+        http.get_json(FANTASY, cookies={"espn_s2": "secret"})
+    assert exc.value.status == 302
+    assert not other.called
+
+
+@respx.mock
+def test_oversized_response_is_refused(monkeypatch):
+    monkeypatch.setattr(http, "MAX_RESPONSE_BYTES", 100)
+    respx.get(PUBLIC).mock(return_value=httpx.Response(200, content=b"[" + b"1," * 200 + b"1]"))
+    with pytest.raises(http.HttpError, match="too large"):
+        http.get_json(PUBLIC)
+
+
+@respx.mock
+def test_non_json_raises_not_json_error():
+    respx.get(PUBLIC).mock(return_value=httpx.Response(200, text="<html>"))
+    with pytest.raises(http.NotJsonError):
+        http.get_json(PUBLIC)
+
+
+@respx.mock
+def test_public_responses_cached_but_authenticated_ones_are_not():
+    pub = respx.get(PUBLIC).mock(return_value=httpx.Response(200, json={"n": 1}))
+    http.get_json(PUBLIC, cache_ttl=60)
+    http.get_json(PUBLIC, cache_ttl=60)
+    assert pub.call_count == 1
+    priv = respx.get(FANTASY).mock(return_value=httpx.Response(200, json={"n": 1}))
+    http.get_json(FANTASY, cookies={"espn_s2": "x"}, cache_ttl=60)
+    http.get_json(FANTASY, cookies={"espn_s2": "x"}, cache_ttl=60)
+    assert priv.call_count == 2
+
+
+def test_rate_limiter_refuses_instead_of_waiting_forever():
+    limiter = http._RateLimiter(rate=0.001, burst=1, max_wait=0.01)
+    limiter.acquire()
+    with pytest.raises(http.HttpError, match="Too many"):
+        limiter.acquire()

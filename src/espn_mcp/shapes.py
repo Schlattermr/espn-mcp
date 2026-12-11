@@ -5,12 +5,12 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from fantasy_mcp import ids
-from fantasy_mcp.config import Settings
-from fantasy_mcp.espn import EspnError
-from fantasy_mcp.lineup import NON_STARTING_SLOTS, optimal_lineup
-from fantasy_mcp.schedules import game_context, iso_utc
-from fantasy_mcp.stats import scoring_name, shape_stat_line
+from espn_mcp import ids
+from espn_mcp.config import Settings
+from espn_mcp.espn import EspnError
+from espn_mcp.lineup import NON_STARTING_SLOTS, optimal_lineup
+from espn_mcp.schedules import game_context, iso_utc
+from espn_mcp.stats import scoring_name, shape_stat_line
 
 # player.stats[] items are keyed by scoringPeriodId (0 = season total, N = week N)
 # and statSourceId (0 = actual, 1 = projected).

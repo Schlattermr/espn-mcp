@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from fantasy_mcp import settings_store
+from espn_mcp import settings_store
 
 
 def test_load_missing_file_is_empty(isolated_config_path):
@@ -51,7 +51,7 @@ def test_load_ignores_non_string_and_unknown_entries(isolated_config_path):
 
 def test_config_path_is_under_the_app_config_dir(isolated_config_path):
     assert settings_store.config_path() == isolated_config_path
-    assert settings_store.config_path().parts[-2:] == ("fantasy-mcp", "config.json")
+    assert settings_store.config_path().parts[-2:] == ("espn-mcp", "config.json")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")

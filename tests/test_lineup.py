@@ -1,4 +1,4 @@
-from fantasy_mcp.lineup import optimal_lineup
+from espn_mcp.lineup import optimal_lineup
 
 SLOTS = {0: 1, 2: 2, 4: 2, 6: 1, 16: 1, 17: 1, 20: 7, 21: 1, 23: 1}
 
@@ -87,7 +87,7 @@ def test_full_roster_size_is_fast():
 
 def _brute_force_total(players, slot_counts):
     """Reference: exhaustive search over slot instances (tiny inputs only)."""
-    from fantasy_mcp.lineup import INACTIVE_STATUSES, IR_SLOT, NON_STARTING_SLOTS
+    from espn_mcp.lineup import INACTIVE_STATUSES, IR_SLOT, NON_STARTING_SLOTS
 
     pool = [
         p for p in players

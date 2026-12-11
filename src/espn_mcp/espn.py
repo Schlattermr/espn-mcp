@@ -5,12 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
-
-from fantasy_mcp.config import Settings
+from espn_mcp import http
+from espn_mcp.config import Settings
 
 BASE = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl"
-TIMEOUT_SECONDS = 15.0
 
 
 class EspnError(Exception):
@@ -122,31 +120,23 @@ class EspnClient:
     def _request(
         self, url: str, params: list[tuple[str, str]], headers: dict[str, str], *, not_found: str
     ) -> Any:
-        """GET ``url`` and parse; ``not_found`` describes what a 404 means for this endpoint."""
+        """GET ``url`` through the hardened transport; ``not_found`` says what a 404 means here."""
         try:
-            response = httpx.get(
-                url, params=params, cookies=self._cookies, headers=headers, timeout=TIMEOUT_SECONDS
-            )
-        except httpx.RequestError as e:
-            raise EspnError(f"Could not reach ESPN: {type(e).__name__}") from e
-        return self._parse(response, not_found=not_found)
-
-    def _parse(self, response: httpx.Response, *, not_found: str) -> Any:
-        status = response.status_code
-        if status in (401, 403):
-            raise EspnAuthError(
-                f"ESPN returned {status}. Your espn_s2/SWID cookies are missing, "
-                "invalid, or expired — refresh them from your browser."
-            )
-        if status == 404:
-            raise EspnNotFoundError(f"ESPN returned 404 for {not_found}.")
-        if status >= 400:
-            raise EspnError(f"ESPN returned HTTP {status}: {response.text[:200]}")
-
-        try:
-            return response.json()
-        except (json.JSONDecodeError, ValueError) as e:
+            return http.get_json(url, params, headers, cookies=self._cookies)
+        except http.NotJsonError as e:
             raise EspnAuthError(
                 "ESPN returned a non-JSON response (likely a login page). "
                 "Your espn_s2/SWID cookies are probably expired."
             ) from e
+        except http.HttpStatusError as e:
+            status = e.status
+            if status in (401, 403):
+                raise EspnAuthError(
+                    f"ESPN returned {status}. Your espn_s2/SWID cookies are missing, "
+                    "invalid, or expired — refresh them from your browser."
+                ) from e
+            if status == 404:
+                raise EspnNotFoundError(f"ESPN returned 404 for {not_found}.") from e
+            raise EspnError(f"ESPN returned HTTP {status}: {e.body}") from e
+        except http.HttpError as e:
+            raise EspnError(str(e)) from e

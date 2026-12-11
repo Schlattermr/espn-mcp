@@ -40,9 +40,9 @@ jobs:
       - name: Validate and pack
         run: |
           npx -y @anthropic-ai/mcpb@2.1.2 validate manifest.json
-          npx -y @anthropic-ai/mcpb@2.1.2 pack . fantasy-mcp.mcpb
-          unzip -l fantasy-mcp.mcpb
-          if unzip -l fantasy-mcp.mcpb | grep -E ' (tests|docs|\.venv|\.git|\.worktrees)/| \.env$'; then
+          npx -y @anthropic-ai/mcpb@2.1.2 pack . espn-mcp.mcpb
+          unzip -l espn-mcp.mcpb
+          if unzip -l espn-mcp.mcpb | grep -E ' (tests|docs|\.venv|\.git|\.worktrees)/| \.env$'; then
             echo "::error::Bundle contains files that should be excluded (see matches above)"
             exit 1
           fi
@@ -51,5 +51,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" fantasy-mcp.mcpb \
+          gh release create "$GITHUB_REF_NAME" espn-mcp.mcpb \
             --title "$GITHUB_REF_NAME" --generate-notes

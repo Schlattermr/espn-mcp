@@ -1,4 +1,4 @@
-from fantasy_mcp.schedules import game_context
+from espn_mcp.schedules import game_context
 
 
 def test_away_game(pro_schedules_json):

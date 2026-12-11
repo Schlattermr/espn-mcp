@@ -1,21 +1,33 @@
-# fantasy-mcp
+# espn-mcp
 
-Gives Claude read-only access to your ESPN fantasy football team: your
-roster, this week's matchup, free agents, and player profiles.
+A **read-only, safety-first** MCP server that gives Claude ESPN data:
+
+- **Public sports data — no login, any sport:** live scores, box scores, schedules,
+  standings, news, polls (AP/Coaches), and **March Madness** brackets for NFL, NBA, WNBA,
+  MLB, NHL, college football/basketball (men's and women's), MLS and major soccer leagues.
+- **Your private ESPN fantasy football league:** roster, matchup, free agents, projections,
+  standings, transactions, player profiles.
+
+Nothing in this server can change anything on ESPN, and credentials are only needed
+(and only ever used) for the fantasy tools. See [SECURITY.md](SECURITY.md) for the threat
+model and exactly what is enforced.
+
+> Forked from [jolfr/fantasy-football-mcp](https://github.com/jolfr/fantasy-football-mcp)
+> (GPL-2.0). Tool names changed: fantasy tools are now `fantasy_*`, public tools `espn_*`.
 
 ## Install in Claude Desktop
 
-1. Download `fantasy-mcp.mcpb` (under **Assets**) from the
-   [latest release](https://github.com/jolfr/fantasy-football-mcp/releases/latest).
+1. Download `espn-mcp.mcpb` (under **Assets**) from the
+   [latest release](https://github.com/schlattermr/espn-mcp/releases/latest).
 2. Double-click the file (or in Claude Desktop: **Settings → Extensions →
    Advanced settings → Install Extension…** and pick it).
 3. Claude Desktop will warn that the extension isn't signed by Anthropic —
    that's expected for this project; choose Install.
 4. Skip the settings form (leave it empty and click Save) — you'll do setup in chat.
-5. Start a new chat and say **set up my fantasy league**. A card walks you
+5. For public scores/brackets you're done — just ask. For your fantasy league, start a chat and say **set up my fantasy league**. A card walks you
    through copying two cookies from your browser and your league ID, then
    tests the connection.
-6. Ask "how's my fantasy team doing?"
+6. Ask "who's playing in the Sweet 16?" or "how's my fantasy team doing?"
 
 The first launch takes a minute while Claude Desktop downloads Python and the
 server's dependencies. Nothing else needs to be installed.
@@ -56,7 +68,7 @@ address bar is your League ID.
 
 ### Prefer not to type cookies in chat?
 
-Enter them in **Settings → Extensions → ESPN Fantasy Football** instead;
+Enter them in **Settings → Extensions → ESPN Sports & Fantasy** instead;
 Claude Desktop keeps them in your keychain. Values saved from the chat card
 take precedence over the settings form.
 
@@ -79,8 +91,8 @@ again (or update the settings form if you used that).
 Install [uv](https://docs.astral.sh/uv/) (Python 3.12+), then:
 
 ```bash
-git clone https://github.com/jolfr/fantasy-football-mcp fantasy-mcp
-cd fantasy-mcp
+git clone https://github.com/schlattermr/espn-mcp espn-mcp
+cd espn-mcp
 cp .env.example .env   # fill in the same values as above
 uv sync
 ```
@@ -89,45 +101,67 @@ uv sync
 `claude` here. For other projects or clients, add:
 
 ```json
-{"mcpServers": {"fantasy": {"command": "uv",
-  "args": ["run", "--directory", "/path/to/fantasy-mcp", "fantasy-mcp"]}}}
+{"mcpServers": {"espn": {"command": "uv",
+  "args": ["run", "--directory", "/path/to/espn-mcp", "espn-mcp"]}}}
 ```
 
 If you also use Claude Desktop, values saved from the in-chat setup card
-(`~/Library/Application Support/fantasy-mcp/config.json` on macOS,
-`~/.config/fantasy-mcp/config.json` on Linux, `%LOCALAPPDATA%\fantasy-mcp\config.json`
+(`~/Library/Application Support/espn-mcp/config.json` on macOS,
+`~/.config/espn-mcp/config.json` on Linux, `%LOCALAPPDATA%\espn-mcp\config.json`
 on Windows) take precedence over `.env`.
 
 ## Tools
 
-- `whoami` — confirms auth; returns league name, season, your team.
-- `setup` — shows the in-chat setup card; `save_settings` stores and
-  verifies what you enter.
-- `get_league_settings` — scoring rules (with a one-line summary), lineup slots, position limits, playoff format, waiver and trade rules.
-- `get_standings` — every team's rank, record, points, streak, ESPN projected
-  finish, waiver priority, transaction counts, and playoff clinch status.
-- `get_my_team` — your record, points, and roster with lineup slots.
-- `get_team` — any other team's roster by id, name, or abbreviation, with owner
-  and current-week projections (trade targets, positional depth).
-- `get_matchup` — head-to-head for the current week (or any `week`): live score,
-  projection, win probability, and both rosters with per-player actual/projected points.
-- `get_projections` — this (or any) week's ESPN projections for your roster with
-  opponent/bye/kickoff, plus a suggested optimal lineup and the start/sit
-  changes to reach it.
-- `get_free_agents` — available players (free agents + waivers), optionally by
-  position, sorted by % rostered or season projection, with ownership trend,
-  projections, and positional rank.
-- `get_transactions` — league transaction log (adds, drops, trades, waiver
-  claims including pending ones), newest first, optionally filtered to one
-  team, with a one-line summary per transaction.
-- `get_player` — one player's full profile by name or id: league ownership,
-  season totals/projection, ESPN outlook, and a per-week game log with stat
-  lines for this season and last.
-  In clients that support MCP Apps (Claude Desktop, claude.ai) this renders
-  as an interactive card; elsewhere the JSON profile is returned as text.
-- `compare_players` — 2–6 players side by side: this week's projection and opponent, season pace, recent form, last season, league availability, ownership trend.
+### Public (no credentials) — `espn_*`
 
-Nothing here can change your team; it is read-only.
+Every tool takes a `league` key (see `espn_list_leagues`): `nfl`, `college-football`,
+`nba`, `wnba`, `mens-college-basketball`, `womens-college-basketball`, `mlb`, `nhl`, `mls`,
+`premier-league`, `la-liga`, `bundesliga`, `serie-a`, `champions-league` (aliases such as
+`ncaam`, `ncaaw`, `cfb`, `epl` work too).
+
+- `espn_list_leagues` — supported leagues.
+- `espn_scoreboard` — games and scores for a day or date range (`YYYYMMDD` or
+  `YYYYMMDD-YYYYMMDD`), optional ESPN group (e.g. 100 = NCAA tournament).
+- `espn_game` — one game: score, team stats, statistical leaders, scoring plays.
+- `espn_standings` — standings by conference/division.
+- `espn_teams` / `espn_team` / `espn_team_schedule` — team directory, overview, schedule/results.
+- `espn_news` — recent headlines.
+- `espn_rankings` — AP Top 25 / Coaches Poll and similar (college leagues).
+- `espn_ncaa_tournament` — **March Madness**: every game of the men's or women's tournament
+  for a season, grouped by round and region, with seeds, scores and status.
+
+### Private fantasy football — `fantasy_*` (needs your ESPN cookies)
+
+- `fantasy_whoami` — confirms auth; returns league name, season, your team.
+- `fantasy_setup` — shows the in-chat setup card (the card saves your cookies itself; the
+  saving tool is hidden from the model).
+- `fantasy_get_league_settings` — scoring rules, lineup slots, position limits, playoff format, waiver and trade rules.
+- `fantasy_get_standings` — rank, record, points, streak, ESPN projected finish, waiver priority, playoff clinch status.
+- `fantasy_get_my_team` — your record, points, and roster with lineup slots.
+- `fantasy_get_team` — any other team's roster by id, name, or abbreviation.
+- `fantasy_get_matchup` — head-to-head for the current (or any) week with per-player points.
+- `fantasy_get_projections` — projections for your roster plus a suggested optimal lineup and the start/sit changes.
+- `fantasy_get_free_agents` — available players by position, sorted by % rostered or projection.
+- `fantasy_get_transactions` — adds, drops, trades, waiver claims (pending included).
+- `fantasy_get_player` — one player's full profile (interactive card in clients that support MCP Apps).
+- `fantasy_compare_players` — 2–6 players side by side.
+
+Nothing here can change your team or any ESPN account; it is read-only.
+
+### Not (yet) supported
+
+Other fantasy sports (basketball/baseball/hockey use the same ESPN API family but different
+position/slot tables) and your personal Tournament Challenge bracket picks (a separate,
+authenticated ESPN API). Public March Madness results and seeds are covered by
+`espn_ncaa_tournament`.
+
+## Security at a glance
+
+- GET-only, https-only, exact-hostname allowlist; no tool accepts a URL or host.
+- Cookies are sent only to ESPN's fantasy API host, never followed across redirects, never cached, and scrubbed from errors.
+- Cookies entered in the setup card go card → server, never through the model.
+- ESPN-supplied text (team names, headlines, outlooks) is sanitized (invisible/control characters removed, length capped) and flagged to the model as untrusted data.
+- Response size caps, timeouts, rate limiting and short-lived caching protect both you and ESPN.
 
 ## Develop
 
@@ -139,7 +173,7 @@ uv run pytest
 Build a local extension bundle to test in Claude Desktop:
 
 ```bash
-npx -y @anthropic-ai/mcpb@2.1.2 pack . fantasy-mcp.mcpb
+npx -y @anthropic-ai/mcpb@2.1.2 pack . espn-mcp.mcpb
 ```
 
 ## Release
@@ -147,5 +181,5 @@ npx -y @anthropic-ai/mcpb@2.1.2 pack . fantasy-mcp.mcpb
 1. Bump `version` in both `pyproject.toml` and `manifest.json` (they must
    match — `tests/test_manifest.py` checks this).
 2. Commit, then `git tag vX.Y.Z && git push origin main --tags`.
-3. The `Release` workflow tests, packs, and attaches `fantasy-mcp.mcpb` to a
+3. The `Release` workflow tests, packs, and attaches `espn-mcp.mcpb` to a
    GitHub Release for the tag.

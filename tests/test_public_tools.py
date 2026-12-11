@@ -1,0 +1,128 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+from espn_mcp import catalog, public, server
+
+FIX = Path(__file__).parent / "fixtures"
+SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard"
+
+
+def _scoreboard_json():
+    return json.loads((FIX / "public_scoreboard.json").read_text())
+
+
+@respx.mock
+async def test_scoreboard_shapes_games_and_sanitizes_text():
+    route = respx.get(SCOREBOARD).mock(return_value=httpx.Response(200, json=_scoreboard_json()))
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_scoreboard", {"league": "ncaam", "date": "2026-03-20", "group": 100})
+    params = route.calls.last.request.url.params
+    assert params["dates"] == "20260320" and params["groups"] == "100"
+    assert "cookie" not in route.calls.last.request.headers
+    g = res.data["games"][0]
+    assert g["event_id"] == "401800001" and g["status"]["state"] == "post"
+    duke, hou = g["teams"]
+    assert (duke["score"], duke["rank"], duke["record"]) == ("74", 1, "30-4")
+    assert hou["score"] == "70" and hou["rank"] is None  # 99 == unranked
+    assert "​" not in json.dumps(res.data)  # hidden characters stripped by the middleware
+
+
+@respx.mock
+async def test_ncaa_tournament_groups_by_round_and_orders_by_date():
+    route = respx.get(SCOREBOARD).mock(return_value=httpx.Response(200, json=_scoreboard_json()))
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_ncaa_tournament", {"gender": "men", "season": 2026})
+    params = route.calls.last.request.url.params
+    assert params["groups"] == "100" and params["dates"] == "20260301-20260415"
+    assert [r["round"] for r in res.data["rounds"]] == ["1st Round", "Sweet 16"]
+    first = res.data["rounds"][0]["games"][0]
+    assert first["region"] == "East Region" and first["teams"][0]["seed"] == 1
+    assert res.data["game_count"] == 2  # the unlabelled non-tournament game is skipped
+
+
+@respx.mock
+async def test_womens_tournament_uses_womens_league():
+    route = respx.get(SCOREBOARD.replace("mens-", "womens-")).mock(return_value=httpx.Response(200, json={"events": []}))
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_ncaa_tournament", {"gender": "women", "season": 2026})
+    assert route.called and res.data["game_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "tool,args,msg",
+    [
+        ("espn_scoreboard", {"league": "../../etc/passwd"}, "Unknown league"),
+        ("espn_scoreboard", {"league": "nfl", "date": "2026-13-45"}, "real calendar date"),
+        ("espn_scoreboard", {"league": "nfl", "date": "20260101-20271231"}, "limited to"),
+        ("espn_scoreboard", {"league": "nfl", "limit": 5000}, "limit must be"),
+        ("espn_scoreboard", {"league": "nfl", "group": 0}, "group"),
+        ("espn_team", {"league": "nfl", "team": "../../admin"}, "team must be"),
+        ("espn_game", {"league": "nfl", "event_id": "123/../456"}, "numeric"),
+        ("espn_news", {"league": "nfl", "limit": 0}, "limit must be"),
+        ("espn_standings", {"league": "nfl", "season": 99999}, "season must be"),
+        ("espn_ncaa_tournament", {"gender": "robots"}, "gender"),
+    ],
+)
+async def test_bad_input_is_rejected_before_any_request(tool, args, msg):
+    with respx.mock(assert_all_called=False) as router:
+        any_call = router.route().mock(return_value=httpx.Response(200, json={}))
+        async with Client(server.mcp) as c:
+            with pytest.raises(ToolError, match=msg):
+                await c.call_tool(tool, args)
+        assert not any_call.called
+
+
+@respx.mock
+async def test_espn_errors_become_tool_errors():
+    respx.get(SCOREBOARD).mock(return_value=httpx.Response(500, text="boom"))
+    async with Client(server.mcp) as c:
+        with pytest.raises(ToolError, match="HTTP 500"):
+            await c.call_tool("espn_scoreboard", {"league": "mens-college-basketball"})
+
+
+@respx.mock
+async def test_news_only_passes_espn_links():
+    data = {"articles": [
+        {"headline": "Good", "links": {"web": {"href": "https://www.espn.com/story/1"}}},
+        {"headline": "Bad", "links": {"web": {"href": "https://evil.example.com/phish"}}},
+        {"headline": "Script", "links": {"web": {"href": "javascript:alert(1)"}}},
+    ]}
+    respx.get("https://site.api.espn.com/apis/site/v2/sports/football/nfl/news").mock(
+        return_value=httpx.Response(200, json=data)
+    )
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_news", {"league": "nfl"})
+    assert [a["url"] for a in res.data["articles"]] == ["https://www.espn.com/story/1", None, None]
+
+
+@respx.mock
+async def test_standings_flattens_nested_groups():
+    data = {"children": [{"name": "East", "children": [{"name": "Atlantic", "standings": {"entries": [
+        {"team": {"id": "1", "displayName": "Celtics", "abbreviation": "BOS"},
+         "stats": [{"name": "wins", "displayValue": "50"}, {"name": "losses", "displayValue": "10"},
+                   {"name": "internalJunk", "displayValue": "x"}]}]}}]}]}
+    respx.get("https://site.api.espn.com/apis/v2/sports/basketball/nba/standings").mock(
+        return_value=httpx.Response(200, json=data)
+    )
+    async with Client(server.mcp) as c:
+        res = await c.call_tool("espn_standings", {"league": "nba"})
+    assert res.data["groups"][0]["group"] == "Atlantic"
+    assert res.data["groups"][0]["teams"][0] == {"team_id": "1", "abbrev": "BOS", "name": "Celtics", "wins": "50", "losses": "10"}
+
+
+def test_every_catalog_league_resolves_and_aliases_work():
+    for key in catalog.LEAGUES:
+        assert catalog.resolve_league(key).key == key
+    assert catalog.resolve_league("NCAAM").key == "mens-college-basketball"
+    assert catalog.resolve_league("nba ").key == "nba"
+
+
+def test_validate_date_accepts_ranges():
+    assert public.validate_date("20260301-20260415") == "20260301-20260415"
+    assert public.validate_date(None) is None
