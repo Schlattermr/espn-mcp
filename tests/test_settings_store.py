@@ -319,3 +319,32 @@ def test_forget_with_no_keychain_at_all_is_a_success(isolated_config_path):
 def test_forget_reports_failure_when_a_broken_keychain_cant_be_confirmed_clean(isolated_config_path):
     keyring.set_keyring(RaisingKeyring())
     assert settings_store.clear_secrets() == {"ESPN_S2": False, "ESPN_SWID": False}
+
+
+def test_write_retries_transient_permission_error_on_replace(isolated_config_path, monkeypatch):
+    """Windows antivirus briefly locking the new file must not fail the save."""
+    import os as _os
+
+    real_replace, calls = _os.replace, []
+
+    def flaky(src, dst):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(13, "Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(settings_store.os, "replace", flaky)
+    monkeypatch.setattr(settings_store, "_sleep", lambda s: None)
+    settings_store._write_file({"ESPN_LEAGUE_ID": "42"})
+    assert len(calls) == 3 and isolated_config_path.exists()
+
+
+def test_write_gives_up_after_retries_and_leaves_no_temp_file(isolated_config_path, monkeypatch):
+    def locked(src, dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(settings_store.os, "replace", locked)
+    monkeypatch.setattr(settings_store, "_sleep", lambda s: None)
+    with pytest.raises(PermissionError):
+        settings_store._write_file({"ESPN_LEAGUE_ID": "42"})
+    assert not list(isolated_config_path.parent.glob(".config-*.tmp"))

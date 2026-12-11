@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -128,10 +129,32 @@ def _read_file() -> dict[str, str]:
     }
 
 
+REPLACE_ATTEMPTS = 6
+_sleep = time.sleep  # patched in tests
+
+
+def _replace_with_retry(src: str, dst: Path) -> None:
+    """os.replace, retrying briefly on PermissionError.
+
+    On Windows, antivirus/indexing often holds a just-written file open for a moment, which makes the
+    rename fail with "Access is denied" even though nothing is wrong with the folder.
+    """
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            _sleep(0.05 * 2**attempt)  # 0.05 .. 0.8 s, ~1.5 s in total
+
+
 def _write_file(values: dict[str, str]) -> Path:
     """Atomically replace the config file; the temp file is owner-only from the moment it exists."""
     path = config_path()
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Owner-only folder on POSIX. On Windows the mode is skipped: newer Pythons turn 0o700 into an
+    # ACL, which can lock out a packaged (MSIX) Claude Desktop; %LOCALAPPDATA% is per-user anyway.
+    path.parent.mkdir(**({} if os.name == "nt" else {"mode": 0o700}), parents=True, exist_ok=True)
     payload = json.dumps(values, indent=2)  # serialize first so a bad value can't corrupt anything
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")  # mkstemp => mode 0600
     try:
@@ -139,7 +162,7 @@ def _write_file(values: dict[str, str]) -> Path:
             f.write(payload)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
